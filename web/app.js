@@ -104,7 +104,15 @@ async function run() {
 }
 
 function gateRows(gates) {
-  return gates.map((g) => h('div', { class: 'gate' }, h('b', {}, g.gate), h('span', { class: g.status }, g.status), h('span', {}, g.explanation)));
+  return gates.map((g) =>
+    h('div', { class: 'gate' }, h('b', {}, g.gate), h('span', { class: g.status }, g.status), h('span', {}, g.evidence === 'weak' ? h('span', { class: 'weak', title: 'Not an independent reference. Shown for transparency; cannot veto.' }, 'WEAK EVIDENCE') : '', g.explanation)),
+  );
+}
+
+// CoinGecko attribution guide: text credit near the data, GeckoTerminal for on-chain data, no endorsement claims.
+const UTM = '?utm_source=preflight-circuit-breaker&utm_medium=referral';
+function attribution() {
+  return h('div', { class: 'attrib' }, 'Market data provided by ', h('a', { href: 'https://www.coingecko.com' + UTM, target: '_blank', rel: 'noopener' }, 'CoinGecko'), '. On-chain data provided by ', h('a', { href: 'https://www.geckoterminal.com' + UTM, target: '_blank', rel: 'noopener' }, 'GeckoTerminal'), '. Powered by ', h('a', { href: 'https://www.coingecko.com/en/api/' + UTM, target: '_blank', rel: 'noopener' }, 'CoinGecko API'), '.');
 }
 
 function verdictCard(o, intent) {
@@ -112,6 +120,7 @@ function verdictCard(o, intent) {
   card.append(
     h('div', {}, h('span', { class: `pill ${o.verdict_kind}` }, o.verdict_kind), ` ${intent.symbol} ${usd(intent.usd_size)}`, o.verdict_kind === 'REFUSED_OVERSIZE' && o.safe_max_usd_size !== null ? `   safe_max_usd_size = ${usd(o.safe_max_usd_size)}` : ''),
     ...gateRows(o.gates),
+    attribution(),
     h('div', { class: 'small', style: 'margin-top:6px' }, o.data_source.mode === 'replay' ? `Captured Real Snapshot - ${o.data_source.captured_at_utc}   ` : 'Live data   ', h('button', { class: 'link', onclick: () => loadEvidence(o.evidence_hash) }, 'Open evidence & verify')),
   );
   return card;
@@ -168,7 +177,7 @@ async function loadEvidence(id) {
     const proof = h('div', { class: 'proof' }, h('div', { class: 'small muted' }, 'Not verified yet.'));
     const btn = h('button', { class: 'primary', onclick: () => verify(ev, proof, btn) }, 'Re-Hash & Verify Against Onchain Memo');
     out.replaceChildren(
-      h('div', { class: 'verdict ' + v.kind }, h('span', { class: `pill ${v.kind}` }, v.kind), ` ${ev.bundle.agent_intent.claimed_symbol} ${usd(ev.bundle.agent_intent.usd_size)} - policy ${ev.bundle.policy_version} - ${ev.bundle.timestamp_utc}`, ...gateRows(v.gates)),
+      h('div', { class: 'verdict ' + v.kind }, h('span', { class: `pill ${v.kind}` }, v.kind), ` ${ev.bundle.agent_intent.claimed_symbol} ${usd(ev.bundle.agent_intent.usd_size)} - policy ${ev.bundle.policy_version} - ${ev.bundle.timestamp_utc}`, ...gateRows(v.gates), attribution()),
       h('p', { class: 'small' }, 'Evidence hash: ', h('span', { class: 'mono' }, ev.hash)),
       ev.tx_signature ? h('p', { class: 'small' }, `Settlement tx (${ev.cluster}): `, h('a', { href: ev.explorer_url, target: '_blank', rel: 'noopener' }, ev.tx_signature)) : h('p', { class: 'small muted' }, 'No transaction: this verdict did not settle (refusals and vetoes never reach the signer).'),
       btn,

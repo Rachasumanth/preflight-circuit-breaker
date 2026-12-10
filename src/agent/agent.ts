@@ -141,7 +141,7 @@ export function outcomeForAgent(o: SubmitOutcome) {
     reasons: o.reasons,
     safe_max_usd_size: o.safe_max_usd_size,
     summary: o.summary,
-    gates: o.gates.map((g) => `${g.gate}: ${g.status} - ${g.explanation}`),
+    gates: o.gates.map((g) => `${g.gate}: ${g.status}${g.evidence === 'weak' ? ' (weak evidence)' : ''} - ${g.explanation}`),
     settled: o.settlement ? { signature: o.settlement.signature, cluster: o.settlement.cluster } : null,
     note: o.settlement_note ?? null,
   };
