@@ -1,0 +1,15 @@
+[Unit]
+Description=Cloudflare quick tunnel for Pre-Flight Circuit Breaker (no inbound ports needed)
+After=network-online.target pfcb.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+ExecStart=/home/ubuntu/dev-tools/bin/cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8080
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

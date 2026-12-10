@@ -110,7 +110,7 @@ function gateRows(gates) {
 function verdictCard(o, intent) {
   const card = h('div', { class: `verdict ${o.verdict_kind}` });
   card.append(
-    h('div', {}, h('span', { class: `pill ${o.verdict_kind}` }, o.verdict_kind), ` ${intent.symbol} ${usd(intent.usd_size)}`, o.safe_max_usd_size !== null ? `   safe_max_usd_size = ${usd(o.safe_max_usd_size)}` : ''),
+    h('div', {}, h('span', { class: `pill ${o.verdict_kind}` }, o.verdict_kind), ` ${intent.symbol} ${usd(intent.usd_size)}`, o.verdict_kind === 'REFUSED_OVERSIZE' && o.safe_max_usd_size !== null ? `   safe_max_usd_size = ${usd(o.safe_max_usd_size)}` : ''),
     ...gateRows(o.gates),
     h('div', { class: 'small', style: 'margin-top:6px' }, o.data_source.mode === 'replay' ? `Captured Real Snapshot - ${o.data_source.captured_at_utc}   ` : 'Live data   ', h('button', { class: 'link', onclick: () => loadEvidence(o.evidence_hash) }, 'Open evidence & verify')),
   );

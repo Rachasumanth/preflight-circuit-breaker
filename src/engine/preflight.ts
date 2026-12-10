@@ -39,6 +39,9 @@ async function tryCg(source: EvidenceSource, store: Record<string, RecordedCall>
 const errored = (x: CG | undefined) => !x || '__error' in x || x.error || x.status?.error_code;
 
 export async function preflight(intent: TradeIntent, source: EvidenceSource, now = new Date()): Promise<PreflightResult> {
+  // Replayed evidence is judged as of the moment it was captured, so freshness gates mean the same thing
+  // they meant then. Everything else (bundle timestamp, signing freshness) uses the real clock.
+  const policyNow = source.capturedAtUtc ? new Date(source.capturedAtUtc) : now;
   const cgp: Record<string, RecordedCall> = {};
   const quotes: JupiterQuoteRecord[] = [];
   const gates: GateResult[] = [];
@@ -177,7 +180,7 @@ export async function preflight(intent: TradeIntent, source: EvidenceSource, now
       holdersGateResult = holdersGate({
         holders: holderRows,
         last_updated_at: holdersBody.data?.attributes?.last_updated_at ?? null,
-        now_ms: now.getTime(),
+        now_ms: policyNow.getTime(),
         pool_addresses: poolAddresses,
         amm_keys: ammKeys,
         owners,
@@ -198,7 +201,7 @@ export async function preflight(intent: TradeIntent, source: EvidenceSource, now
     if (ladderNote && liq.status !== 'veto') liq = { ...liq, status: 'unverifiable', reasons: ['PROVIDER_ERROR'], explanation: `Quote evidence incomplete: ${ladderNote}` };
     gates.push(liq);
     const basePt = quotes.length ? quotePoint([...quotes].sort((a, b) => a.usd_in - b.usd_in)[0], decimals) : null;
-    gates.push(priceGate({ jupiter_price_usd: basePt?.price ?? null, reference, now_ms: now.getTime() }));
+    gates.push(priceGate({ jupiter_price_usd: basePt?.price ?? null, reference, now_ms: policyNow.getTime() }));
   }
 
   const agg = aggregate(gates);

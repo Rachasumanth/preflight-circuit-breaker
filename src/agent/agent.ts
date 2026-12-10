@@ -1,6 +1,7 @@
 import type { CircuitBreaker, SubmitOutcome } from '../engine/service.js';
 import type { Candidate } from '../core/types.js';
-import { LlmUnavailable, type ChatMessage, type Llm, type ToolSpec } from './llm.js';
+import { normSym } from '../policy/policy.js';
+import { LlmToolFormat, LlmUnavailable, type ChatMessage, type Llm, type ToolSpec } from './llm.js';
 import type { Market } from './market.js';
 
 export type AgentEvent =
@@ -193,23 +194,44 @@ export async function runLlmAgent(deps: AgentDeps, llm: Llm, brief: string): Pro
   ];
   const steps = deps.maxSteps ?? 14;
   let finished = false;
-  for (let i = 0; i < steps && !finished; i++) {
-    const reply = await llm.chat(messages, TOOLS);
-    if (reply.content?.trim()) emit({ type: 'agent_text', text: reply.content.trim() });
-    messages.push({ role: 'assistant', content: reply.content, tool_calls: reply.tool_calls.length ? reply.tool_calls : undefined });
-    if (!reply.tool_calls.length) break;
-    for (const tc of reply.tool_calls) {
-      let args: any = {};
+  let formatErrors = 0;
+  const progressed = () => r.run.approved + r.run.refused + r.run.vetoed > 0;
+  try {
+    for (let i = 0; i < steps && !finished; i++) {
+      let reply;
       try {
-        args = JSON.parse(tc.function.arguments || '{}');
-      } catch {
-        messages.push({ role: 'tool', tool_call_id: tc.id, content: 'error: arguments were not valid JSON' });
-        continue;
+        reply = await llm.chat(messages, TOOLS);
+      } catch (e) {
+        if (e instanceof LlmToolFormat && formatErrors++ < 2) {
+          messages.push({ role: 'user', content: 'Your last message was not a valid tool call. Use only the provided tools (list_candidates, search_token, submit_trade_intent, finish). To comment, write plain text without calling a tool. Continue.' });
+          continue;
+        }
+        if (e instanceof LlmToolFormat) {
+          emit({ type: 'note', text: 'The model kept producing malformed tool calls; ending the session.' });
+          break;
+        }
+        throw e;
       }
-      const out = await r.tool(tc.function.name, args);
-      if (tc.function.name === 'finish') finished = true;
-      messages.push({ role: 'tool', tool_call_id: tc.id, content: out.slice(0, 6000) });
+      if (reply.content?.trim()) emit({ type: 'agent_text', text: reply.content.trim() });
+      messages.push({ role: 'assistant', content: reply.content, tool_calls: reply.tool_calls.length ? reply.tool_calls : undefined });
+      if (!reply.tool_calls.length) break;
+      for (const tc of reply.tool_calls) {
+        let args: any = {};
+        try {
+          args = JSON.parse(tc.function.arguments || '{}');
+        } catch {
+          messages.push({ role: 'tool', tool_call_id: tc.id, content: 'error: arguments were not valid JSON' });
+          continue;
+        }
+        const out = await r.tool(tc.function.name, args);
+        if (tc.function.name === 'finish') finished = true;
+        messages.push({ role: 'tool', tool_call_id: tc.id, content: out.slice(0, 6000) });
+      }
     }
+  } catch (e) {
+    // Provider outage mid-run. Keep the work already done; only fall back to the scripted planner if nothing happened yet.
+    if (e instanceof LlmUnavailable && progressed()) emit({ type: 'note', text: `LLM provider became unavailable (${e.message}); ending the session with the trades already decided.` });
+    else throw e;
   }
   emit({ type: 'done', trades_settled: r.run.settled, trades_approved: r.run.approved, vetoed: r.run.vetoed, refused: r.run.refused });
   return r.run;
@@ -230,8 +252,11 @@ export async function runScriptedAgent(deps: AgentDeps, brief: string, plan: Pla
   const list = await market.listCandidates();
   const targets: PlanItem[] = plan ?? list.slice(0, 4).map((c) => ({ mint: c.mint, usd: 500 }));
   for (const t of targets) {
-    const c = list.find((x) => (t.mint && x.mint === t.mint) || (t.symbol && x.symbol.toLowerCase() === t.symbol.toLowerCase()));
-    if (!c) continue;
+    const c = list.find((x) => (t.mint && x.mint === t.mint) || (t.symbol && normSym(x.symbol) === normSym(t.symbol)));
+    if (!c) {
+      emit({ type: 'note', text: `Scripted plan: ${t.symbol ?? t.mint} is not in the current candidate list; skipped.` });
+      continue;
+    }
     let usd = t.usd;
     const sizes = market.allowedSizes(c.mint);
     if (sizes && !sizes.includes(usd)) usd = sizes[sizes.length - 1];

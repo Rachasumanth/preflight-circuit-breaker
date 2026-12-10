@@ -1,0 +1,74 @@
+# Threshold calibration
+
+Run at `2026-12-10T12:55:58.366Z` against live data: 45 Solana tokens (7 curated incl. tokenized stocks, 38 from CoinGecko trending pools). Order size $500. Raw rows: `fixtures/calibration-20261210.json`. Regenerate with `npm run calibrate`.
+
+Raw metrics came from the engine with the first-draft thresholds (top-1 25%, top-10 60%, ghost 10x). The verdict column therefore reflects those drafts, not the final policy. The final thresholds below were chosen from the metric distribution.
+
+## Distribution
+
+- Top-1 non-pool wallet share (n=39 with holder data): min 0.9%, median 3.8%, max 78.9%. 80th percentile 13.7%.
+- Top-10 non-pool wallet share: min 4.8%, median 20.4%, max 94.3%.
+- Ghost ratio (TVL-implied 2% depth / executable depth, only where depth is not capped; n=31): median 1.69, max 5.07.
+- Holders unverifiable (CoinGecko returned no holder list, mostly brand-new pump.fun tokens): 6 of 45: QEPE, QNTS, HOLD, Cupsey, CAT, SHRINCS. The engine refuses these (fail closed).
+
+## Final policy v1 thresholds and why
+
+| Parameter | Value | Reason |
+|---|---|---|
+| top-1 non-pool wallet | veto above 35% | Clean tokens in the sample top out at ~24% (SPYx). Observed concentrated cases sit at 39.7% (TSLAx), 49-79% (ANSEM, Ban, CASH, AAPLx). |
+| top-10 non-pool wallets | veto above 70% | Clean tokens top out at ~64% (NVDAx, tokenized stock with issuer wallets). Above 70% only AAPLx and CASH. |
+| ghost ratio | veto at 5x or more (when TVL >= $20k and depth not capped) | Median ghost ratio is 1.7x. The only token above 5x in the sample is TWO (5.07x), which also deviated -5.6% from reference. |
+| price deviation | 5% tokens, 3% tokenized stocks | Sample deviations: median absolute deviation 0.4%; tails at -5.6% (TWO), 6.7% (LIANG), 5.4% (OPCAT). Tokenized stocks all within 0.8% in market hours. |
+| impact ceiling | 2% | Locked by spec. |
+
+Limits: one snapshot on a Thursday afternoon UTC; 45 tokens. Thresholds are policy choices with stated evidence, not proofs. They live in `src/policy/policy.ts` and every verdict records the policy version.
+
+## Rows
+
+| Token | Verdict (draft thresholds) | Top-1 % | Top-10 % | Adv. TVL | Safe max | Ghost x | Dev % |
+|---|---|---|---|---|---|---|---|
+| Bonk | APPROVED | 10.6 | 39.9 | $711,559 | $50,000 | - | -0.14 |
+| JUP | APPROVED | 2.3 | 7.7 | $3,106,696 | $50,000 | - | 0.07 |
+| WIF | VETO_TOXIC | 17.6 | 44.8 | $3,553,462 | $22,361 | 1.62 | 0.03 |
+| TSLAx | VETO_TOXIC | 39.7 | 64.3 | $2,604,357 | $50,000 | - | 0.06 |
+| NVDAx | VETO_TOXIC | 13.7 | 63.4 | $4,676,955 | $50,000 | - | 0.07 |
+| AAPLx | VETO_TOXIC | 78.9 | 94.3 | $706,236 | $50,000 | - | 0.40 |
+| SPYx | APPROVED | 24.3 | 46.3 | $4,189,681 | $50,000 | - | 0.77 |
+| TWO | VETO_TOXIC | 3.7 | 19.6 | $351,744 | $707 | 5.07 | -5.64 |
+| CLAUDIA | APPROVED | 4.5 | 19.4 | $926,547 | $10,000 | 0.95 | 0.40 |
+| TripleT | APPROVED | 3.3 | 20.3 | $383,305 | $2,991 | 1.31 | 0.21 |
+| QEPE | REFUSED_UNVERIFIABLE | 0.0 | 0.0 | $291,557 | $707 | 4.21 | - |
+| SI | APPROVED | 3.0 | 18.0 | $860,268 | $6,687 | 1.31 | 2.12 |
+| LDR | REFUSED_OVERSIZE | 2.8 | 18.4 | $43,835 | $224 | 2.00 | -2.31 |
+| Punch | APPROVED | 3.8 | 19.1 | $337,963 | $1,414 | 2.44 | 4.35 |
+| PINO | VETO_TOXIC | 2.6 | 20.4 | $183,321 | $1,000 | 1.87 | - |
+| mihao | APPROVED | 3.4 | 18.2 | $632,248 | $1,414 | 4.56 | -1.19 |
+| STONK | APPROVED | 5.9 | 20.9 | $3,352,654 | $50,000 | - | -0.24 |
+| QNTS | REFUSED_UNVERIFIABLE | 0.0 | 0.0 | $55,079 | $500 | 1.12 | - |
+| USELESS | APPROVED | 8.5 | 39.4 | $3,157,732 | $50,000 | - | 0.13 |
+| Fartcoin | APPROVED | 4.4 | 30.1 | $4,381,960 | $50,000 | - | -0.19 |
+| RUMORS | REFUSED_UNVERIFIABLE | 3.1 | 16.7 | $24,454 | $100 | 2.49 | - |
+| CASH | VETO_TOXIC | 60.2 | 76.3 | $2,768,753 | $50,000 | - | 0.03 |
+| HOLD | REFUSED_UNVERIFIABLE | 0.0 | 0.0 | $229,363 | $2,000 | 1.17 | - |
+| Cupsey | VETO_TOXIC | 0.0 | 0.0 | $89,849 | $707 | 1.30 | - |
+| FUNNY | REFUSED_OVERSIZE | 5.6 | 31.7 | $39,209 | $335 | 1.19 | 2.03 |
+| CAT | VETO_TOXIC | 0.0 | 0.0 | $12,204 | $32 | 3.89 | - |
+| CATE | APPROVED | 2.9 | 14.6 | $1,654,690 | $10,000 | 1.69 | 0.18 |
+| ANSEM | VETO_TOXIC | 49.2 | 58.1 | $940,428 | $10,000 | 0.96 | -1.20 |
+| Pois | APPROVED | 3.4 | 25.7 | $267,798 | $1,000 | 2.73 | 1.38 |
+| SHRINCS | REFUSED_UNVERIFIABLE | 0.0 | 0.0 | $100,289 | $500 | 2.05 | - |
+| LIANG | VETO_TOXIC | 2.4 | 16.9 | $40,426 | $224 | 1.84 | 6.72 |
+| JOB | APPROVED | 1.0 | 7.5 | $253,022 | $2,000 | 1.29 | 2.09 |
+| SPCX | APPROVED | 3.8 | 18.4 | $6,152,918 | $50,000 | - | -0.11 |
+| WETH | APPROVED | 0.9 | 4.8 | $4,692,218 | $50,000 | - | -0.01 |
+| OPCAT | VETO_TOXIC | 4.2 | 27.8 | $141,671 | $1,414 | 1.02 | 5.41 |
+| AgenC | APPROVED | 4.2 | 15.4 | $183,027 | $1,414 | 1.32 | 1.28 |
+| baton | APPROVED | 3.0 | 16.8 | $541,419 | $2,000 | 2.76 | 0.99 |
+| Ban | VETO_TOXIC | 51.1 | 58.9 | $2,184,797 | $14,954 | 1.49 | 0.11 |
+| ZEC | APPROVED | 6.7 | 30.8 | $8,876,489 | $50,000 | - | -0.02 |
+| UPDUCK | REFUSED_UNVERIFIABLE | 1.1 | 11.0 | $1,472 | $32 | 0.47 | - |
+| にくまる | REFUSED_UNVERIFIABLE | 3.8 | 25.2 | $14,084 | $150 | 0.96 | - |
+| Snowball | REFUSED_OVERSIZE | 5.7 | 27.9 | $82,220 | $224 | 3.74 | 2.72 |
+| JIMMY | REFUSED_OVERSIZE | 5.7 | 24.5 | $133,389 | $335 | 4.06 | 1.93 |
+| QI | APPROVED | 3.5 | 20.0 | $145,534 | $500 | 2.97 | 0.14 |
+| SKHY | APPROVED | 3.4 | 11.4 | $2,654,712 | $50,000 | - | 0.33 |

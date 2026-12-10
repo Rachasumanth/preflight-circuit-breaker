@@ -56,6 +56,7 @@ export class Signer {
     private cluster: Cluster = config.cluster,
     keypair?: Keypair,
     vault?: PublicKey,
+    private connectionOverride?: Connection,
   ) {
     this.keypair = keypair ?? loadKeypair(config.signerPath);
     this.vault = vault ?? loadKeypair(config.vaultPath).publicKey;
@@ -66,12 +67,12 @@ export class Signer {
   }
 
   connection() {
-    return new Connection(rpcFor(this.cluster), 'confirmed');
+    return this.connectionOverride ?? new Connection(rpcFor(this.cluster), 'confirmed');
   }
 
   /** Devnet settlement: Memo + a transfer of `usd * lamportsPerUsd` lamports to the settlement vault, atomically. */
-  buildDevnetTx(bundle: EvidenceBundle, memo: string): Transaction {
-    const lamports = Math.max(1, Math.round(bundle.final_order_size * config.lamportsPerUsd));
+  buildDevnetTx(bundle: EvidenceBundle, memo: string, minLamports = 1): Transaction {
+    const lamports = Math.max(minLamports, Math.round(bundle.final_order_size * config.lamportsPerUsd));
     return new Transaction().add(
       memoInstruction(memo, this.keypair.publicKey),
       SystemProgram.transfer({ fromPubkey: this.keypair.publicKey, toPubkey: this.vault, lamports }),
@@ -84,7 +85,9 @@ export class Signer {
     const conn = this.connection();
     let signature: string;
     if (this.cluster === 'devnet') {
-      const tx = this.buildDevnetTx(result.bundle, memo);
+      // A brand-new vault must end up rent-exempt, so the first settlement tops it up.
+      const [vaultBal, rentMin] = await Promise.all([conn.getBalance(this.vault), conn.getMinimumBalanceForRentExemption(0)]);
+      const tx = this.buildDevnetTx(result.bundle, memo, Math.max(1, rentMin - vaultBal));
       const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash('confirmed');
       tx.recentBlockhash = blockhash;
       tx.feePayer = this.keypair.publicKey;

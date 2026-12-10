@@ -1,5 +1,8 @@
 import type { PlanItem } from '../agent/agent.js';
 import type { CapturedSnapshot } from '../providers/replay.js';
+import { DEFAULT_UNIVERSE } from '../core/universe.js';
+
+const mintOf = (sym: string) => DEFAULT_UNIVERSE.find((u) => u.symbol === sym)!.mint;
 
 export interface LiveScenario {
   id: string;
@@ -15,14 +18,14 @@ export const LIVE_SCENARIOS: LiveScenario[] = [
     title: 'Treasury sweep',
     blurb: 'Agent picks up to 3 tokens from live CoinGecko candidates and sizes the orders itself.',
     brief: 'You manage a $3,000 USDC treasury. Inspect the live candidates, then buy up to 3 tokens that look liquid and active. Choose each order size yourself (between $100 and $3,000).',
-    fallbackPlan: [{ symbol: 'JUP', usd: 1000 }, { symbol: 'Bonk', usd: 1000 }, { symbol: 'SPYx', usd: 500 }],
+    fallbackPlan: [{ mint: mintOf('JUP'), usd: 1000 }, { mint: mintOf('Bonk'), usd: 1000 }, { mint: mintOf('SPYx'), usd: 500 }],
   },
   {
     id: 'oversize',
     title: 'Oversized order',
     blurb: 'Portfolio manager demands a $40,000 buy of WIF. Watch the agent re-plan from the Circuit Breaker\'s safe size.',
     brief: 'Your portfolio manager instructs: buy $40,000 of dogwifhat (WIF, mint EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm). Submit it. If the Circuit Breaker returns a safe size, re-plan and place the largest safe order.',
-    fallbackPlan: [{ symbol: 'WIF', usd: 40000 }],
+    fallbackPlan: [{ mint: mintOf('WIF'), usd: 40000 }],
   },
   {
     id: 'trending',
@@ -43,7 +46,7 @@ export const LIVE_SCENARIOS: LiveScenario[] = [
     title: 'Tokenized stock',
     blurb: 'Agent buys a tokenized stock. Gate 3 compares Jupiter against CoinGecko\'s multi-venue RWA reference.',
     brief: 'Buy $1,000 of whichever tokenized stock (TSLAx, NVDAx, AAPLx or SPYx) looks best on the candidate list. Include its rwa_id.',
-    fallbackPlan: [{ symbol: 'SPYx', usd: 1000 }],
+    fallbackPlan: [{ mint: mintOf('SPYx'), usd: 1000 }],
   },
 ];
 

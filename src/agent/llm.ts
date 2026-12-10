@@ -20,6 +20,8 @@ export interface LlmReply {
 }
 
 export class LlmUnavailable extends Error {}
+/** The model emitted a malformed tool call (provider rejected it). Recoverable by nudging and retrying. */
+export class LlmToolFormat extends Error {}
 
 export interface Llm {
   readonly model: string;
@@ -47,6 +49,7 @@ export class OpenAiCompatLlm implements Llm {
         throw new LlmUnavailable(`LLM provider returned ${res.status}`);
       }
       const j = (await res.json()) as any;
+      if (res.status === 400 && j?.error?.code === 'tool_use_failed') throw new LlmToolFormat(String(j.error.message ?? 'tool_use_failed'));
       if (!res.ok) throw new LlmUnavailable(`LLM error ${res.status}: ${JSON.stringify(j.error ?? j).slice(0, 200)}`);
       const m = j.choices?.[0]?.message ?? {};
       return { content: m.content ?? null, reasoning: m.reasoning ?? null, tool_calls: m.tool_calls ?? [] };

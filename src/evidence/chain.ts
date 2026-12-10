@@ -5,8 +5,8 @@ export const rpcFor = (c: Cluster) => (c === 'devnet' ? config.devnetRpc : confi
 export const explorerTx = (sig: string, c: Cluster) => `https://explorer.solana.com/tx/${sig}${c === 'devnet' ? '?cluster=devnet' : ''}`;
 
 /** Server-side proxy to read a transaction's Memo, so the RPC key never reaches the browser. */
-export async function fetchMemo(signature: string, cluster: Cluster) {
-  const res = await fetch(rpcFor(cluster), {
+export async function fetchMemo(signature: string, cluster: Cluster, rpcUrl?: string) {
+  const res = await fetch(rpcUrl ?? rpcFor(cluster), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getTransaction', params: [signature, { encoding: 'jsonParsed', commitment: 'confirmed', maxSupportedTransactionVersion: 0 }] }),

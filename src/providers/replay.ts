@@ -18,6 +18,8 @@ export interface CapturedSnapshot {
   rpc_owners: Record<string, string | null>;
   /** What the engine returned when the capture was taken, for regression comparison. */
   observed_verdict?: { kind: string; reasons: string[]; safe_max_usd_size: number | null };
+  /** The order size that produced observed_verdict. */
+  observed_usd?: number;
   /** Intent sizes the capture exercised; the replay agent is offered exactly these. */
   intent_sizes_usd: number[];
 }
