@@ -1,0 +1,142 @@
+import { Keypair } from '@solana/web3.js';
+import { describe, expect, it } from 'vitest';
+import { aggregate, holdersGate, identityGate, liquidityGate, normSym, policy, priceGate } from '../src/policy/policy.js';
+
+const q = (usd: number, price: number, decimals = 6) => ({ usd_in: usd, fetched_at: '', quote: { outAmount: String(Math.round((usd / price) * 10 ** decimals)) } });
+const ladder = (impactAt: (u: number) => number) => [10, 100, 500, 2000, 10000, 50000].map((u) => q(u, 1 * (1 + impactAt(u) / 100)));
+
+describe('identity gate', () => {
+  const base = { mint: 'M', claimed_symbol: 'BONK', collision: null };
+  it('passes on matching ticker, ignoring $ and case', () => {
+    expect(identityGate({ ...base, info: { symbol: 'Bonk' } }).status).toBe('pass');
+    expect(normSym('$WIF')).toBe('wif');
+  });
+  it('vetoes spoofed ticker', () => {
+    const g = identityGate({ ...base, info: { symbol: 'SCAM' } });
+    expect(g.status).toBe('veto');
+    expect(g.reasons).toContain('SPOOFED_TICKER');
+  });
+  it('vetoes symbol collision with a different higher-ranked Solana contract', () => {
+    const g = identityGate({ ...base, info: { symbol: 'BONK', coingecko_coin_id: null }, collision: { id: 'bonk', market_cap_rank: 50, solana_contract: 'RealMint' } });
+    expect(g.reasons).toEqual(['SYMBOL_COLLISION']);
+  });
+  it('does not veto when the colliding coin has no Solana contract or is the same coin', () => {
+    expect(identityGate({ ...base, info: { symbol: 'BONK', coingecko_coin_id: 'x' }, collision: { id: 'y', market_cap_rank: 5, solana_contract: null } }).status).toBe('pass');
+    expect(identityGate({ ...base, info: { symbol: 'BONK', coingecko_coin_id: 'bonk' }, collision: { id: 'bonk', market_cap_rank: 5, solana_contract: 'M2' } }).status).toBe('pass');
+  });
+  it('vetoes honeypot flag', () => {
+    expect(identityGate({ ...base, info: { symbol: 'BONK', is_honeypot: 'yes' as never } }).reasons).toContain('HONEYPOT_FLAG');
+  });
+});
+
+describe('holders gate', () => {
+  const now = Date.now();
+  const wallets = Array.from({ length: 12 }, () => Keypair.generate().publicKey.toBase58());
+  const mk = (pcts: number[], extra: Partial<Parameters<typeof holdersGate>[0]> = {}) => ({
+    holders: pcts.map((p, i) => ({ rank: i + 1, address: wallets[i % wallets.length], label: null, percentage: String(p) })),
+    last_updated_at: new Date(now - 30_000).toISOString(),
+    now_ms: now,
+    pool_addresses: new Set<string>(),
+    amm_keys: new Set<string>(),
+    owners: {},
+    ...extra,
+  });
+  it('passes a well-distributed token', () => {
+    expect(holdersGate(mk([4, 3, 3, 2, 2, 2, 1, 1])).status).toBe('pass');
+  });
+  it('vetoes top-1 wallet above limit', () => {
+    const g = holdersGate(mk([40, 3, 3, 2, 2, 2]));
+    expect(g.status).toBe('veto');
+    expect(g.reasons).toEqual(['TOP_HOLDER_CONCENTRATION']);
+  });
+  it('excludes CoinGecko pool addresses and AMM keys from concentration', () => {
+    const rows = mk([50, 3, 3, 2, 2, 2]);
+    const g = holdersGate({ ...rows, pool_addresses: new Set([rows.holders[0].address]) });
+    expect(g.status).toBe('pass');
+    expect(g.metrics.excluded_non_wallet).toBe(1);
+  });
+  it('excludes program-owned accounts', () => {
+    const rows = mk([50, 3, 3, 2, 2, 2]);
+    const g = holdersGate({ ...rows, owners: { [rows.holders[0].address]: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA' } });
+    expect(g.status).toBe('pass');
+  });
+  it('is unverifiable on stale or too-few holders (fails closed)', () => {
+    expect(holdersGate(mk([4, 3], {})).status).toBe('unverifiable');
+    expect(holdersGate(mk([4, 3, 3, 2, 2, 2], { last_updated_at: new Date(now - 2 * 3600_000).toISOString() })).reasons).toEqual(['STALE_DATA']);
+  });
+  it('boundary: exactly at the limit passes, just above vetoes', () => {
+    expect(holdersGate(mk([policy.holders.top1_max_pct, 3, 3, 2, 2, 2])).status).toBe('pass');
+    expect(holdersGate(mk([policy.holders.top1_max_pct + 0.01, 3, 3, 2, 2, 2])).status).toBe('veto');
+  });
+});
+
+describe('liquidity gate', () => {
+  it('passes when the order is inside the 2% ceiling', () => {
+    const g = liquidityGate({ decimals: 6, order_usd: 500, quotes: ladder((u) => u / 50000), advertised_tvl_usd: 1e6 });
+    expect(g.status).toBe('pass');
+  });
+  it('refuses oversize and returns the largest verified safe size', () => {
+    // impact grows 1% per $1000
+    const quotes = ladder((u) => u / 1000);
+    const g = liquidityGate({ decimals: 6, order_usd: 10000, quotes: quotes.filter((x) => x.usd_in <= 10000), advertised_tvl_usd: 50_000 });
+    expect(g.status).toBe('refuse');
+    expect(g.metrics.safe_max_usd_size).toBe(2000); // impact(2000)=2.0% is on the ceiling; impact(10000)=10%
+    expect(g.reasons).toEqual(['OVERSIZE_EXCEEDS_2PCT_CEILING']);
+  });
+  it('flags ghost TVL: huge advertised TVL, tiny executable depth', () => {
+    const g = liquidityGate({ decimals: 6, order_usd: 100, quotes: ladder((u) => u / 100).filter((x) => x.usd_in <= 500), advertised_tvl_usd: 5_000_000 });
+    expect(g.status).toBe('veto');
+    expect(g.reasons).toEqual(['GHOST_TVL']);
+  });
+  it('does not call ghost when depth is capped at the ladder top', () => {
+    const g = liquidityGate({ decimals: 6, order_usd: 500, quotes: ladder(() => 0.01), advertised_tvl_usd: 500_000_000 });
+    expect(g.status).toBe('pass');
+    expect(g.metrics.safe_max_is_lower_bound_cap).toBe(true);
+  });
+  it('is unverifiable with no route', () => {
+    expect(liquidityGate({ decimals: 6, order_usd: 500, quotes: [{ usd_in: 10, fetched_at: '', quote: null }], advertised_tvl_usd: 1 }).status).toBe('unverifiable');
+  });
+  it('unverifiable when no quote exists at the order size', () => {
+    expect(liquidityGate({ decimals: 6, order_usd: 777, quotes: ladder(() => 0), advertised_tvl_usd: 1e6 }).status).toBe('unverifiable');
+  });
+});
+
+describe('price gate', () => {
+  const now = Date.now();
+  it('vetoes off-peg versus coin reference', () => {
+    const g = priceGate({ jupiter_price_usd: 110, reference: { kind: 'coin_price', price_usd: 100, last_updated_at_s: now / 1000 - 5, source: 'coingecko_global' }, now_ms: now });
+    expect(g.status).toBe('veto');
+    expect(g.reasons).toEqual(['PRICE_DEVIATION']);
+  });
+  it('passes within tolerance', () => {
+    expect(priceGate({ jupiter_price_usd: 101, reference: { kind: 'coin_price', price_usd: 100, last_updated_at_s: now / 1000, source: 'coingecko_global' }, now_ms: now }).status).toBe('pass');
+  });
+  it('stale coin reference is unverifiable', () => {
+    expect(priceGate({ jupiter_price_usd: 100, reference: { kind: 'coin_price', price_usd: 100, last_updated_at_s: now / 1000 - 7200, source: 'coingecko_global' }, now_ms: now }).reasons).toEqual(['STALE_REFERENCE']);
+  });
+  const v = (m: string, p: number, extra = {}) => ({ market: m, price_usd: p, is_stale: false, is_anomaly: false, volume: 1000, ...extra });
+  it('RWA: uses median of fresh off-Solana venues, ignoring stale, anomalous and Solana DEXes', () => {
+    const g = priceGate({ jupiter_price_usd: 352, reference: { kind: 'rwa_venues', venues: [v('binance', 350), v('bigone', 352), v('coinup', 351), v('raydium', 999), v('x', 5, { is_stale: true }), v('y', 7, { is_anomaly: true })] }, now_ms: now }, policy);
+    expect(g.status).toBe('pass');
+    expect(g.metrics.reference_price_usd).toBe(351);
+    expect(g.metrics.venues_used).toBe(3);
+  });
+  it('RWA: too few fresh venues (market closed) is unverifiable, not a guess', () => {
+    const g = priceGate({ jupiter_price_usd: 352, reference: { kind: 'rwa_venues', venues: [v('binance', 350), v('a', 1, { is_stale: true })] }, now_ms: now });
+    expect(g.reasons).toEqual(['STALE_REFERENCE']);
+  });
+  it('RWA: severe off-peg vetoes', () => {
+    const g = priceGate({ jupiter_price_usd: 380, reference: { kind: 'rwa_venues', venues: [v('binance', 350), v('bigone', 352), v('coinup', 351)] }, now_ms: now });
+    expect(g.status).toBe('veto');
+  });
+});
+
+describe('aggregation precedence', () => {
+  const g = (status: any, reasons: any[] = []) => ({ gate: 'identity' as const, status, reasons, metrics: {}, explanation: status });
+  it('veto > unverifiable > oversize > approved', () => {
+    expect(aggregate([g('pass'), g('veto', ['PRICE_DEVIATION']), g('unverifiable', ['STALE_DATA'])]).kind).toBe('VETO_TOXIC');
+    expect(aggregate([g('pass'), g('unverifiable', ['STALE_DATA']), g('refuse', ['OVERSIZE_EXCEEDS_2PCT_CEILING'])]).kind).toBe('REFUSED_UNVERIFIABLE');
+    expect(aggregate([g('pass'), g('refuse', ['OVERSIZE_EXCEEDS_2PCT_CEILING'])]).kind).toBe('REFUSED_OVERSIZE');
+    expect(aggregate([g('pass'), g('pass')]).kind).toBe('APPROVED');
+  });
+});

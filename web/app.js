@@ -1,0 +1,252 @@
+import { canonicalize, sha256Hex, memoFor } from '/shared/canonical.js';
+
+const $ = (s) => document.querySelector(s);
+function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (v !== null && v !== undefined && v !== false) el.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return el;
+}
+const j = async (url, init) => {
+  const r = await fetch(url, init);
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(body.message || body.error || r.statusText), { status: r.status, body });
+  return body;
+};
+const short = (s, n = 6) => (s && s.length > 2 * n + 3 ? `${s.slice(0, n)}...${s.slice(-n)}` : s);
+const usd = (n) => (n === null || n === undefined ? 'n/a' : '$' + Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }));
+
+const state = { mode: 'live', scenario: null, cfg: null, health: null, running: false };
+
+async function init() {
+  const [health, cfg] = await Promise.all([j('/api/health'), j('/api/scenarios')]);
+  state.health = health;
+  state.cfg = cfg;
+  const devnet = health.settlement_cluster === 'devnet';
+  $('#clusterBadge').textContent = devnet ? 'DEVNET SETTLEMENT (demo transfer)' : 'MAINNET SETTLEMENT';
+  $('#clusterBadge').classList.toggle('warn', devnet);
+  $('#signer').textContent = health.signer ? `${health.signer}  (${health.signer_balance_sol ?? '?'} SOL)` : 'not configured';
+  $('#settleKind').textContent = devnet
+    ? 'Approved trades settle on Solana devnet: a signed transaction with the evidence-hash Memo and a demo transfer, atomically. Jupiter has no devnet liquidity, so there is no real swap on devnet.'
+    : 'Approved trades settle as a real Jupiter swap with the evidence-hash Memo in the same transaction.';
+  $('#llmInfo').textContent = health.llm ? `${health.llm.model} via ${health.llm.provider}` : 'not configured (scripted planner only)';
+  if (!health.llm) $('#planner').value = 'scripted';
+  $('#modeLive').onclick = () => setMode('live');
+  $('#modeReplay').onclick = () => setMode('replay');
+  $('#runBtn').onclick = run;
+  setMode('live');
+  loadRecent();
+}
+
+function setMode(m) {
+  state.mode = m;
+  state.scenario = null;
+  $('#modeLive').classList.toggle('active', m === 'live');
+  $('#modeReplay').classList.toggle('active', m === 'replay');
+  $('#modeNote').textContent =
+    m === 'live'
+      ? 'LIVE MAINNET MODE: market data is fetched now from CoinGecko Analyst and Jupiter. Nothing is scripted; outcomes depend on the market this minute.'
+      : 'CAPTURED REAL INCIDENT REPLAY: raw CoinGecko + Jupiter payloads recorded from real markets, replayed through the same engine and policy code. Each is labeled with its capture time.';
+  const box = $('#scenarios');
+  box.replaceChildren();
+  const items = m === 'live' ? state.cfg.live : state.cfg.replay;
+  if (!items.length) box.append(h('p', { class: 'muted' }, m === 'replay' ? 'No captured incidents are installed yet.' : 'No scenarios.'));
+  for (const s of items) {
+    const b = h('button', { class: 'sc', onclick: () => select(s.id, b) }, h('b', {}, s.title), h('span', {}, m === 'live' ? s.blurb : `Captured Real Snapshot - ${s.captured_at_utc}. Type: ${s.scenario}. Sizes: ${s.sizes.map((x) => '$' + x).join(', ')}`));
+    box.append(b);
+  }
+  $('#runBtn').disabled = true;
+}
+function select(id, btn) {
+  state.scenario = id;
+  document.querySelectorAll('.sc').forEach((x) => x.classList.remove('sel'));
+  btn.classList.add('sel');
+  $('#runBtn').disabled = state.running;
+}
+
+async function run() {
+  if (!state.scenario || state.running) return;
+  state.running = true;
+  $('#runBtn').disabled = true;
+  $('#runMsg').textContent = 'starting...';
+  const feed = $('#feed');
+  feed.replaceChildren();
+  try {
+    const r = await j('/api/arena/run', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode: state.mode, scenario: state.scenario, planner: $('#planner').value }) });
+    $('#runMsg').textContent = `run ${short(r.run_id, 4)} (${r.planner})`;
+    const es = new EventSource(`/api/arena/stream/${r.run_id}`);
+    es.onmessage = (m) => {
+      const e = JSON.parse(m.data);
+      if (e.type === 'stream_end') {
+        es.close();
+        state.running = false;
+        $('#runBtn').disabled = false;
+        $('#runMsg').textContent = 'done';
+        loadRecent();
+        return;
+      }
+      render(feed, e);
+    };
+    es.onerror = () => {
+      es.close();
+      state.running = false;
+      $('#runBtn').disabled = false;
+    };
+  } catch (err) {
+    state.running = false;
+    $('#runBtn').disabled = false;
+    $('#runMsg').textContent = err.message + (err.body?.retry_after_s ? ` (retry in ${err.body.retry_after_s}s)` : '');
+  }
+}
+
+function gateRows(gates) {
+  return gates.map((g) => h('div', { class: 'gate' }, h('b', {}, g.gate), h('span', { class: g.status }, g.status), h('span', {}, g.explanation)));
+}
+
+function verdictCard(o, intent) {
+  const card = h('div', { class: `verdict ${o.verdict_kind}` });
+  card.append(
+    h('div', {}, h('span', { class: `pill ${o.verdict_kind}` }, o.verdict_kind), ` ${intent.symbol} ${usd(intent.usd_size)}`, o.safe_max_usd_size !== null ? `   safe_max_usd_size = ${usd(o.safe_max_usd_size)}` : ''),
+    ...gateRows(o.gates),
+    h('div', { class: 'small', style: 'margin-top:6px' }, o.data_source.mode === 'replay' ? `Captured Real Snapshot - ${o.data_source.captured_at_utc}   ` : 'Live data   ', h('button', { class: 'link', onclick: () => loadEvidence(o.evidence_hash) }, 'Open evidence & verify')),
+  );
+  return card;
+}
+
+function render(feed, e) {
+  let el = null;
+  switch (e.type) {
+    case 'start':
+      el = h('div', { class: 'ev' }, h('b', {}, `${e.mode === 'live' ? '[LIVE MAINNET MODE]' : '[CAPTURED REAL INCIDENT REPLAY]'} planner: ${e.planner}${e.model ? ' (' + e.model + ')' : ''}`), h('div', { class: 'small muted' }, e.brief));
+      break;
+    case 'agent_text':
+      el = h('div', { class: 'ev agent' }, h('b', {}, 'Agent: '), e.text);
+      break;
+    case 'tool_call':
+      el = h('div', { class: 'ev tool' }, `tool ${e.name}(${JSON.stringify(e.args).slice(0, 200)})`);
+      break;
+    case 'tool_result':
+      el = h('div', { class: 'ev tool' }, `-> ${e.summary}`);
+      break;
+    case 'verdict':
+      el = h('div', { class: 'ev' }, verdictCard(e.outcome, e.intent));
+      break;
+    case 'replan':
+      el = h('div', { class: 'ev replan' }, h('b', {}, 'Re-plan: '), `agent cut the order from ${usd(e.from_usd)} to ${usd(e.to_usd)}. ${e.reason}.`);
+      break;
+    case 'abort_token':
+      el = h('div', { class: 'ev replan' }, h('b', {}, `Aborted ${e.symbol}: `), e.reason);
+      break;
+    case 'settlement':
+      el = h('div', { class: 'ev settle' }, h('b', {}, `Settled ${e.symbol} ${usd(e.usd)} on ${e.cluster}: `), h('a', { href: e.explorer_url, target: '_blank', rel: 'noopener' }, short(e.signature, 8)), ' ', h('button', { class: 'link', onclick: () => loadEvidence(e.evidence_hash) }, 'verify memo'));
+      break;
+    case 'note':
+      if (e.text) el = h('div', { class: 'ev' }, e.text);
+      break;
+    case 'done':
+      el = h('div', { class: 'ev' }, h('b', {}, `Done. `), `approved ${e.trades_approved}, settled ${e.trades_settled}, vetoed ${e.vetoed}, refused ${e.refused}.`);
+      break;
+    case 'error':
+      el = h('div', { class: 'ev' }, h('b', { style: 'color:var(--bad)' }, 'Error: '), e.message);
+      break;
+  }
+  if (el) feed.append(el);
+}
+
+// ---------------------------------------------------------------- evidence + verification
+async function loadEvidence(id) {
+  const out = $('#evOut');
+  out.replaceChildren(h('p', { class: 'muted' }, 'loading...'));
+  $('#evOut').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  try {
+    const ev = await j(`/api/evidence/${encodeURIComponent(id)}`);
+    const v = ev.bundle.verdict;
+    const proof = h('div', { class: 'proof' }, h('div', { class: 'small muted' }, 'Not verified yet.'));
+    const btn = h('button', { class: 'primary', onclick: () => verify(ev, proof, btn) }, 'Re-Hash & Verify Against Onchain Memo');
+    out.replaceChildren(
+      h('div', { class: 'verdict ' + v.kind }, h('span', { class: `pill ${v.kind}` }, v.kind), ` ${ev.bundle.agent_intent.claimed_symbol} ${usd(ev.bundle.agent_intent.usd_size)} - policy ${ev.bundle.policy_version} - ${ev.bundle.timestamp_utc}`, ...gateRows(v.gates)),
+      h('p', { class: 'small' }, 'Evidence hash: ', h('span', { class: 'mono' }, ev.hash)),
+      ev.tx_signature ? h('p', { class: 'small' }, `Settlement tx (${ev.cluster}): `, h('a', { href: ev.explorer_url, target: '_blank', rel: 'noopener' }, ev.tx_signature)) : h('p', { class: 'small muted' }, 'No transaction: this verdict did not settle (refusals and vetoes never reach the signer).'),
+      btn,
+      proof,
+      h('details', {}, h('summary', {}, 'Full evidence bundle (raw CoinGecko + Jupiter payloads, canonical JSON)'), h('pre', {}, JSON.stringify(ev.bundle, null, 2))),
+    );
+  } catch (err) {
+    out.replaceChildren(h('p', { style: 'color:var(--bad)' }, `Could not load evidence: ${err.message}`));
+  }
+}
+
+async function verify(ev, proof, btn) {
+  btn.disabled = true;
+  proof.replaceChildren(h('div', { class: 'small muted' }, 'Re-hashing in your browser...'));
+  const rows = [];
+  try {
+    // 1. Re-download the bundle fresh and canonicalize + hash it locally.
+    const fresh = await j(`/api/evidence/${ev.hash}`);
+    const canonical = canonicalize(fresh.bundle);
+    const local = await sha256Hex(canonical);
+    const memo = memoFor(local);
+    rows.push(['Canonical JSON length', `${canonical.length} chars`]);
+    rows.push(['SHA-256 (computed in this browser)', local]);
+    rows.push(['Expected memo', memo]);
+    const hashOk = local === ev.hash;
+    rows.push(['Matches evidence id', hashOk ? 'YES' : 'NO']);
+    let allOk = hashOk;
+    if (ev.tx_signature) {
+      const m = await j(`/api/tx/${ev.tx_signature}/memo?cluster=${ev.cluster}`);
+      if (!m.found) {
+        rows.push(['Onchain Memo', 'transaction not found on ' + ev.cluster]);
+        allOk = false;
+      } else {
+        rows.push(['Onchain Memo (from Solana RPC)', m.memos.join(' | ') || '(none)']);
+        const memoOk = m.memos.some((x) => x === memo);
+        rows.push(['Memo equals expected, byte for byte', memoOk ? 'YES' : 'NO']);
+        rows.push(['Same transaction also contains', (m.programs || []).join(', ')]);
+        allOk = allOk && memoOk;
+      }
+    } else {
+      rows.push(['Onchain Memo', 'no transaction for this verdict (not settled)']);
+    }
+    proof.replaceChildren(
+      h('div', { class: allOk && ev.tx_signature ? 'ok' : allOk ? '' : 'bad' }, allOk ? (ev.tx_signature ? 'VERIFIED: bundle hash equals the onchain Memo.' : 'Bundle hash verified (no onchain memo to compare).') : 'MISMATCH: the evidence does not match.'),
+      h('table', {}, ...rows.map(([k, v]) => h('tr', {}, h('th', {}, k), h('td', { class: 'mono' }, v)))),
+    );
+  } catch (err) {
+    proof.replaceChildren(h('div', { class: 'bad' }, `Verification error: ${err.message}`));
+  }
+  btn.disabled = false;
+}
+
+async function loadRecent() {
+  try {
+    const r = await j('/api/evidence?settled=1&limit=10');
+    const box = $('#recent');
+    if (!r.items.length) return void (box.textContent = 'No settled trades yet.');
+    box.replaceChildren(h('table', {}, h('tr', {}, h('th', {}, 'time (UTC)'), h('th', {}, 'token'), h('th', {}, 'size'), h('th', {}, 'mode'), h('th', {}, 'tx'), h('th', {}, '')), ...r.items.map((i) => h('tr', {}, h('td', {}, i.created_at.replace('T', ' ').slice(0, 19)), h('td', {}, i.symbol), h('td', {}, usd(i.usd_size)), h('td', {}, i.mode === 'replay' ? 'replay data' : 'live data'), h('td', { class: 'mono' }, short(i.tx_signature, 6)), h('td', {}, h('button', { class: 'link', onclick: () => loadEvidence(i.hash) }, 'verify'))))));
+  } catch {
+    /* ignore */
+  }
+}
+
+$('#evForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  loadEvidence(new FormData(e.target).get('id').trim());
+});
+$('#pfForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const out = $('#pfOut');
+  out.replaceChildren(h('p', { class: 'muted' }, 'checking live data...'));
+  try {
+    const o = await j('/api/preflight', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mint: f.get('mint').trim(), symbol: f.get('symbol').trim(), usd_size: Number(f.get('usd')), rwa_id: f.get('rwa').trim() || undefined }) });
+    out.replaceChildren(verdictCard(o, { symbol: f.get('symbol'), usd_size: Number(f.get('usd')) }));
+  } catch (err) {
+    out.replaceChildren(h('p', { style: 'color:var(--bad)' }, err.message));
+  }
+});
+
+init().catch((e) => ($('#status').textContent = 'Failed to load: ' + e.message));

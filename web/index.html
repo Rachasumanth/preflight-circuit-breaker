@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pre-Flight Circuit Breaker - safety layer for autonomous Solana agents</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header>
+    <div class="wrap head">
+      <div>
+        <h1>Pre-Flight Circuit Breaker</h1>
+        <p class="tag">Deterministic economic-safety gate between autonomous agents and onchain execution. The agent never holds the key.</p>
+      </div>
+      <div class="badges">
+        <span id="clusterBadge" class="badge">...</span>
+        <span class="badge ghost">Powered by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a></span>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card" id="status">
+      <div class="grid3">
+        <div><b>Signer</b><div id="signer" class="mono small">...</div></div>
+        <div><b>Settlement</b><div id="settleKind" class="small">...</div></div>
+        <div><b>Agent LLM</b><div id="llmInfo" class="small">...</div></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Adversarial Torture Test Arena</h2>
+      <div class="modes" role="tablist">
+        <button id="modeLive" class="mode active" role="tab">[LIVE MAINNET MODE]<small>Live CoinGecko Analyst + Jupiter data, right now</small></button>
+        <button id="modeReplay" class="mode" role="tab">[CAPTURED REAL INCIDENT REPLAY]<small>Real events recorded during development, unmodified payloads</small></button>
+      </div>
+      <p id="modeNote" class="note"></p>
+      <div id="scenarios" class="scenarios"></div>
+      <div class="controls">
+        <label>Planner
+          <select id="planner">
+            <option value="llm">LLM agent (Groq, tool calling)</option>
+            <option value="scripted">Scripted fallback (no LLM)</option>
+          </select>
+        </label>
+        <button id="runBtn" class="primary" disabled>Run agent</button>
+        <span id="runMsg" class="small"></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Agent trace</h2>
+      <div id="feed" class="feed"><p class="muted">Pick a scenario and run the agent. Every verdict links to its raw CoinGecko + Jupiter evidence.</p></div>
+    </section>
+
+    <section class="card">
+      <h2>Direct pre-flight check</h2>
+      <p class="muted small">The same engine as a drop-in API: <code>POST /api/preflight</code>. Try it with any Solana mint (no settlement from this form).</p>
+      <form id="pfForm" class="row">
+        <input name="mint" placeholder="mint address" required size="46" />
+        <input name="symbol" placeholder="ticker" required size="8" />
+        <input name="usd" type="number" min="1" step="any" value="1000" required size="8" />
+        <input name="rwa" placeholder="rwa id (optional, e.g. tesla)" size="22" />
+        <button class="primary">Check</button>
+      </form>
+      <div id="pfOut"></div>
+    </section>
+
+    <section class="card">
+      <h2>Evidence &amp; onchain proof</h2>
+      <p class="muted small">Every verdict is hashed (SHA-256 over canonical JSON). Approved trades carry <code>pfcb:v1:&lt;hash&gt;</code> in a Memo instruction inside the same atomic transaction as the settlement.</p>
+      <form id="evForm" class="row">
+        <input name="id" placeholder="evidence hash (64 hex) or tx signature" required size="70" />
+        <button class="primary">Load evidence</button>
+      </form>
+      <div id="evOut"></div>
+      <h3>Recent settled trades</h3>
+      <div id="recent" class="small muted">loading...</div>
+    </section>
+
+    <section class="card small muted">
+      <h3>How the gates map to data</h3>
+      <ul>
+        <li><b>Identity</b>: claimed ticker vs CoinGecko token info and ticker collisions with higher-ranked Solana assets.</li>
+        <li><b>Top-Holder Concentration &amp; Ghost-TVL Trap</b>: CoinGecko <code>top_holders</code> (pool and program-controlled wallets removed) plus advertised pool TVL vs live stepped Jupiter quotes ($10 to $50k, bisected) under a 2% impact ceiling.</li>
+        <li><b>Cross-venue price</b>: Jupiter price vs CoinGecko global price, or the median of fresh off-Solana venues from <code>/rwas/{id}/tickers</code> for tokenized stocks.</li>
+        <li>Policy is rule-based and versioned. The LLM can propose; it cannot override a failed check. Settlement here is a <b>devnet demo transfer</b> (Jupiter has no devnet liquidity); the mainnet Jupiter-swap path is implemented in the signer.</li>
+      </ul>
+    </section>
+  </main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
