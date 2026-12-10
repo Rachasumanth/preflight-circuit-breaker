@@ -7,10 +7,10 @@ Wants=network-online.target
 Type=simple
 User=ubuntu
 WorkingDirectory=/home/ubuntu/preflight-circuit-breaker
-Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=PATH=/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=NODE_ENV=production
 Environment=TRUST_PROXY=1
-ExecStart=/usr/bin/env node /home/ubuntu/preflight-circuit-breaker/node_modules/tsx/dist/cli.mjs src/server/main.ts
+ExecStart=/home/ubuntu/.local/bin/node /home/ubuntu/preflight-circuit-breaker/node_modules/tsx/dist/cli.mjs src/server/main.ts
 Restart=always
 RestartSec=3
 # The signer key lives in keys/ (chmod 600). Keep the service from touching anything else in the home dir.
