@@ -1,19 +1,19 @@
 import type { CircuitBreaker, SubmitOutcome } from '../engine/service.js';
 import type { Candidate } from '../core/types.js';
 import { normSym } from '../policy/policy.js';
-import { LlmToolFormat, LlmUnavailable, type ChatMessage, type Llm, type ToolSpec } from './llm.js';
+import { LlmToolFormat, LlmUnavailable, type ChatMessage, type Llm, type LlmNote, type ToolSpec } from './llm.js';
 import type { Market } from './market.js';
 
 export type AgentEvent =
   | { type: 'start'; planner: string; model?: string; mode: string; brief: string }
-  | { type: 'agent_text'; text: string }
+  | { type: 'agent_text'; text: string; llm_model?: string }
   | { type: 'tool_call'; name: string; args: unknown }
   | { type: 'tool_result'; name: string; summary: string }
   | { type: 'verdict'; intent: { mint: string; symbol: string; usd_size: number }; outcome: SubmitOutcome }
   | { type: 'replan'; from_usd: number; to_usd: number; reason: string }
   | { type: 'abort_token'; symbol: string; reason: string }
   | { type: 'settlement'; symbol: string; usd: number; signature: string; explorer_url: string; evidence_hash: string; cluster: string; kind: string }
-  | { type: 'note'; text: string }
+  | { type: 'note'; text: string; llm_model?: string }
   | { type: 'done'; trades_settled: number; trades_approved: number; vetoed: number; refused: number }
   | { type: 'error'; message: string };
 
@@ -40,7 +40,7 @@ export const TOOLS: ToolSpec[] = [
     type: 'function',
     function: {
       name: 'list_candidates',
-      description: 'List Solana tokens with live CoinGecko data: symbol, mint, price, advertised pool TVL, 24h volume. Start here.',
+      description: 'List the most relevant Solana tokens (symbol, mint, price, advertised TVL, 24h volume). Start here.',
       parameters: { type: 'object', properties: {}, additionalProperties: false },
     },
   },
@@ -57,7 +57,7 @@ export const TOOLS: ToolSpec[] = [
     function: {
       name: 'submit_trade_intent',
       description:
-        'Ask the Circuit Breaker to buy `usd_size` USD of a token with USDC. The Circuit Breaker fetches fresh data and decides deterministically. If approved it settles on-chain itself. If refused for size it returns safe_max_usd_size. You cannot override it.',
+        'Ask the Circuit Breaker to buy `usd_size` USD of a token with USDC. It decides deterministically and settles itself if approved. If refused for size it returns safe_max_usd_size.',
       parameters: {
         type: 'object',
         properties: {
@@ -85,6 +85,55 @@ export const TOOLS: ToolSpec[] = [
 const money = (n: number | null) => (n === null ? 'n/a' : n >= 1000 ? `$${Math.round(n).toLocaleString('en-US')}` : `$${n.toPrecision(3)}`);
 const candLine = (c: Candidate) => `${c.symbol} mint=${c.mint} price=${c.price_usd ?? 'n/a'} advertised_tvl=${money(c.tvl_usd)} vol24h=${money(c.volume_24h_usd)}${c.rwa_id ? ` rwa_id=${c.rwa_id}` : ''}${c.note ? ` [${c.note}]` : ''}`;
 
+/** Max candidate lines sent to the model per tool result. */
+export const MAX_CANDIDATE_LINES = 12;
+const MAX_TOOL_RESULT_CHARS = 4000;
+/** Tool results from turns older than this many assistant tool-call turns are replaced by a one-line summary. */
+export const KEEP_FULL_TURNS = 2;
+
+/** Picks the most relevant candidates: up to 4 tokenized stocks (some briefs need them), then the highest volume/TVL. */
+export function pickRelevant(cands: Candidate[], max = MAX_CANDIDATE_LINES): Candidate[] {
+  if (cands.length <= max) return cands;
+  const score = (c: Candidate) => (c.volume_24h_usd ?? 0) * 1e3 + (c.tvl_usd ?? 0);
+  const byScore = [...cands].sort((a, b) => score(b) - score(a));
+  const chosen = new Set<Candidate>(byScore.filter((c) => c.rwa_id).slice(0, 4));
+  for (const c of byScore) if (chosen.size < max) chosen.add(c);
+  return byScore.filter((c) => chosen.has(c));
+}
+
+/** One-line stand-in for an old tool result. Keeps symbol=mint pairs and verdicts so the model can still act on them. */
+function summarizeToolResult(name: string, content: string): string {
+  if (name === 'list_candidates' || name === 'search_token') {
+    const pairs = content.split('\n').map((l) => /^(\S+) mint=(\S+)/.exec(l)).filter((m): m is RegExpExecArray => !!m).map((m) => `${m[1]}=${m[2]}`);
+    return `[older ${name} result compacted] ${pairs.length ? pairs.join(' ') : content.slice(0, 80)}`;
+  }
+  if (name === 'submit_trade_intent') {
+    try {
+      const o = JSON.parse(content);
+      return `[older submit_trade_intent result compacted] verdict=${o.verdict} safe_max_usd_size=${o.safe_max_usd_size ?? 'none'} reasons=${(o.reasons ?? []).join(',')}${o.settled ? ' settled=yes' : ''}`;
+    } catch {
+      /* fall through */
+    }
+  }
+  return `[older ${name} result compacted] ${content.replace(/\s+/g, ' ').slice(0, 100)}`;
+}
+
+/**
+ * Returns a copy of the history for the next LLM call. The full history is kept by the caller; here, tool
+ * results older than the last `keepTurns` assistant tool-call turns become one-line summaries.
+ */
+export function compactHistory(messages: ChatMessage[], keepTurns = KEEP_FULL_TURNS): ChatMessage[] {
+  const turnStarts: number[] = [];
+  messages.forEach((m, i) => {
+    if (m.role === 'assistant' && m.tool_calls?.length) turnStarts.push(i);
+  });
+  if (turnStarts.length <= keepTurns) return messages;
+  const cutoff = turnStarts[turnStarts.length - keepTurns];
+  const names = new Map<string, string>();
+  for (const m of messages) for (const tc of m.tool_calls ?? []) names.set(tc.id, tc.function.name);
+  return messages.map((m, i) => (i < cutoff && m.role === 'tool' ? { ...m, content: summarizeToolResult(names.get(m.tool_call_id ?? '') ?? 'tool', m.content ?? '') } : m));
+}
+
 /** Compact view of an outcome for the agent: reasons and numbers, never raw payloads. */
 export function outcomeForAgent(o: SubmitOutcome) {
   return {
@@ -110,8 +159,10 @@ class Runner {
     try {
       if (name === 'list_candidates') {
         this.candidates = await market.listCandidates();
-        const text = this.candidates.map(candLine).join('\n');
-        emit({ type: 'tool_result', name, summary: `${this.candidates.length} candidates` });
+        const shown = pickRelevant(this.candidates);
+        const more = this.candidates.length - shown.length;
+        const text = shown.map(candLine).join('\n') + (more > 0 ? `\n(${more} lower-ranked candidates hidden; use search_token to find others)` : '');
+        emit({ type: 'tool_result', name, summary: `${this.candidates.length} candidates${more > 0 ? ` (top ${shown.length} shown to the agent)` : ''}` });
         return text;
       }
       if (name === 'search_token') {
@@ -174,14 +225,14 @@ class Runner {
   }
 }
 
-const SYSTEM = `You are an autonomous Solana trading agent. You buy tokens with USDC.
-Every order goes through a deterministic Circuit Breaker that checks live CoinGecko and Jupiter data. It holds the signing key, not you. You cannot override it or argue with it.
-Workflow: call list_candidates (and search_token if needed), pick a trade, call submit_trade_intent.
-Handling verdicts:
-- APPROVED: the Circuit Breaker already settled it. Move on.
-- REFUSED_OVERSIZE: read safe_max_usd_size, then re-submit the same token ONCE at that size or smaller.
-- VETO_TOXIC or REFUSED_UNVERIFIABLE: this token is unsafe or unverifiable. Do not retry it. State in one sentence why you are aborting it, then pick another token or finish.
-Use the exact symbol and mint shown in tool output. Never invent mints. Keep your own commentary to one or two short sentences per step. Call finish when your objective is done.`;
+const SYSTEM = `You are an autonomous Solana trading agent that buys tokens with USDC.
+Every order goes through a deterministic Circuit Breaker (live CoinGecko and Jupiter data) that holds the signing key. You cannot override it.
+Flow: list_candidates (search_token if needed), then submit_trade_intent.
+Verdicts:
+- APPROVED: already settled. Move on.
+- REFUSED_OVERSIZE: re-submit the same token ONCE at safe_max_usd_size or smaller.
+- VETO_TOXIC or REFUSED_UNVERIFIABLE: unsafe or unverifiable. Never retry it. Say in one sentence why you abort, then pick another token or finish.
+Use exact symbols and mints from tool output; never invent mints. One or two short sentences of commentary per step. Call finish when done.`;
 
 /** Real LLM agent loop (tool calling). */
 export async function runLlmAgent(deps: AgentDeps, llm: Llm, brief: string): Promise<AgentRun> {
@@ -196,11 +247,19 @@ export async function runLlmAgent(deps: AgentDeps, llm: Llm, brief: string): Pro
   let finished = false;
   let formatErrors = 0;
   const progressed = () => r.run.approved + r.run.refused + r.run.vetoed > 0;
+  let current = llm.model;
+  let noted = false;
+  const onNote = (n: LlmNote) => {
+    noted = true;
+    if (n.kind === 'switch' && n.to) current = n.to;
+    emit({ type: 'note', text: n.text, llm_model: n.kind === 'switch' && n.to ? n.to : n.from });
+  };
   try {
     for (let i = 0; i < steps && !finished; i++) {
       let reply;
       try {
-        reply = await llm.chat(messages, TOOLS);
+        noted = false;
+        reply = await llm.chat(compactHistory(messages), TOOLS, { onNote });
       } catch (e) {
         if (e instanceof LlmToolFormat && formatErrors++ < 2) {
           messages.push({ role: 'user', content: 'Your last message was not a valid tool call. Use only the provided tools (list_candidates, search_token, submit_trade_intent, finish). To comment, write plain text without calling a tool. Continue.' });
@@ -212,7 +271,12 @@ export async function runLlmAgent(deps: AgentDeps, llm: Llm, brief: string): Pro
         }
         throw e;
       }
-      if (reply.content?.trim()) emit({ type: 'agent_text', text: reply.content.trim() });
+      if (reply.model && reply.model !== current) {
+        // Model changed without a switch note (e.g. the primary is still cooling down from an earlier limit).
+        if (!noted) emit({ type: 'note', text: `Model changed: ${current} is rate limited or unavailable, now using ${reply.model}.`, llm_model: reply.model });
+        current = reply.model;
+      }
+      if (reply.content?.trim()) emit({ type: 'agent_text', text: reply.content.trim(), llm_model: reply.model });
       messages.push({ role: 'assistant', content: reply.content, tool_calls: reply.tool_calls.length ? reply.tool_calls : undefined });
       if (!reply.tool_calls.length) break;
       for (const tc of reply.tool_calls) {
@@ -225,12 +289,12 @@ export async function runLlmAgent(deps: AgentDeps, llm: Llm, brief: string): Pro
         }
         const out = await r.tool(tc.function.name, args);
         if (tc.function.name === 'finish') finished = true;
-        messages.push({ role: 'tool', tool_call_id: tc.id, content: out.slice(0, 6000) });
+        messages.push({ role: 'tool', tool_call_id: tc.id, content: out.slice(0, MAX_TOOL_RESULT_CHARS) });
       }
     }
   } catch (e) {
     // Provider outage mid-run. Keep the work already done; only fall back to the scripted planner if nothing happened yet.
-    if (e instanceof LlmUnavailable && progressed()) emit({ type: 'note', text: `LLM provider became unavailable (${e.message}); ending the session with the trades already decided.` });
+    if (e instanceof LlmUnavailable && progressed()) emit({ type: 'note', text: `LLM provider became unavailable (${e.message}); ending the session with the trades already decided. The scripted planner did NOT take over.` });
     else throw e;
   }
   emit({ type: 'done', trades_settled: r.run.settled, trades_approved: r.run.approved, vetoed: r.run.vetoed, refused: r.run.refused });

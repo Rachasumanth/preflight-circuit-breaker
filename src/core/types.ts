@@ -29,7 +29,9 @@ export type ReasonCode =
   | 'PROVIDER_ERROR'
   | 'STALE_DATA'
   | 'STALE_REFERENCE'
-  | 'INSUFFICIENT_REFERENCE';
+  | 'INSUFFICIENT_REFERENCE'
+  /** Informational only: the price reference is not independent of the pool being traded. Never a veto. */
+  | 'UNVERIFIABLE_REFERENCE';
 
 export interface GateResult {
   gate: 'identity' | 'holders' | 'liquidity' | 'price';
@@ -38,6 +40,8 @@ export interface GateResult {
   /** Raw numbers behind the decision so the UI can render the proof. */
   metrics: Record<string, number | string | boolean | null | Array<unknown>>;
   explanation: string;
+  /** 'weak' marks a pass that rests on evidence which is not independent. Shown in the UI, never a veto. */
+  evidence?: 'strong' | 'weak';
 }
 
 export interface Verdict {
@@ -45,6 +49,8 @@ export interface Verdict {
   reasons: ReasonCode[];
   /** Present on refusals where a safe size could be computed. */
   safe_max_usd_size: number | null;
+  /** Informational flags on an otherwise passing verdict (for example UNVERIFIABLE_REFERENCE). */
+  caveats: ReasonCode[];
   gates: GateResult[];
   /** Human-readable one-liner. */
   summary: string;

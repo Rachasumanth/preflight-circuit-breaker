@@ -9,16 +9,19 @@
   },
   "scripts": {
     "start": "tsx src/server/main.ts",
+    "mcp": "tsx src/mcp/main.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "setup:keys": "tsx scripts/setup-keys.ts",
     "capture": "tsx scripts/capture-incidents.ts",
     "calibrate": "tsx scripts/calibrate-thresholds.ts",
     "verify": "tsx scripts/verify.ts",
-    "scan:secrets": "tsx scripts/scan-secrets.ts"
+    "scan:secrets": "tsx scripts/scan-secrets.ts",
+    "test:chain": "bash scripts/test-chain.sh"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@solana/web3.js": "^1.99.0",
     "fastify": "^5.12.8",
     "zod": "^4.6.7"

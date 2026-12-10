@@ -1,6 +1,7 @@
 import type { EvidenceBundle, GateResult, JupiterQuoteRecord, RecordedCall, TradeIntent, Verdict } from '../core/types.js';
 import {
   aggregate,
+  caveatsOf,
   holdersGate,
   identityGate,
   liquidityGate,
@@ -201,6 +202,12 @@ export async function preflight(intent: TradeIntent, source: EvidenceSource, now
     if (ladderNote && liq.status !== 'veto') liq = { ...liq, status: 'unverifiable', reasons: ['PROVIDER_ERROR'], explanation: `Quote evidence incomplete: ${ladderNote}` };
     gates.push(liq);
     const basePt = quotes.length ? quotePoint([...quotes].sort((a, b) => a.usd_in - b.usd_in)[0], decimals) : null;
+    // A pool-derived reference is circular when the deepest CoinGecko pool is one Jupiter routes through.
+    if (reference?.kind === 'coin_price' && reference.source !== 'coingecko_global') {
+      const pools = errored(poolsBody) ? [] : ((poolsBody.data as CG[]) ?? []);
+      const deepest = [...pools].sort((a, b) => Number(b.attributes?.reserve_in_usd ?? 0) - Number(a.attributes?.reserve_in_usd ?? 0))[0];
+      reference = { ...reference, circular: !!deepest && ammKeys.has(String(deepest.attributes?.address)) };
+    }
     gates.push(priceGate({ jupiter_price_usd: basePt?.price ?? null, reference, now_ms: policyNow.getTime() }));
   }
 
@@ -211,6 +218,7 @@ export async function preflight(intent: TradeIntent, source: EvidenceSource, now
     kind: agg.kind,
     reasons: agg.reasons,
     safe_max_usd_size: agg.kind === 'APPROVED' ? null : safe,
+    caveats: caveatsOf(gates),
     gates,
     summary: agg.summary,
     data_source: source.capturedAtUtc ? { mode: source.mode, captured_at_utc: source.capturedAtUtc } : { mode: source.mode },

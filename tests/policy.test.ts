@@ -1,6 +1,6 @@
-import { Keypair } from '@solana/web3.js';
+import { Keypair, PublicKey } from '@solana/web3.js';
 import { describe, expect, it } from 'vitest';
-import { aggregate, holdersGate, identityGate, liquidityGate, normSym, policy, priceGate } from '../src/policy/policy.js';
+import { AMM_AUTHORITY_PDAS, aggregate, caveatsOf, holdersGate, identityGate, liquidityGate, normSym, policy, priceGate } from '../src/policy/policy.js';
 
 const q = (usd: number, price: number, decimals = 6) => ({ usd_in: usd, fetched_at: '', quote: { outAmount: String(Math.round((usd / price) * 10 ** decimals)) } });
 const ladder = (impactAt: (u: number) => number) => [10, 100, 500, 2000, 10000, 50000].map((u) => q(u, 1 * (1 + impactAt(u) / 100)));
@@ -29,6 +29,8 @@ describe('identity gate', () => {
   });
 });
 
+import { HOLDER_ALLOWLIST } from '../src/policy/allowlist.js';
+
 describe('holders gate', () => {
   const now = Date.now();
   const wallets = Array.from({ length: 12 }, () => Keypair.generate().publicKey.toBase58());
@@ -53,12 +55,51 @@ describe('holders gate', () => {
     const rows = mk([50, 3, 3, 2, 2, 2]);
     const g = holdersGate({ ...rows, pool_addresses: new Set([rows.holders[0].address]) });
     expect(g.status).toBe('pass');
-    expect(g.metrics.excluded_non_wallet).toBe(1);
+    expect(g.metrics.excluded_count).toBe(1);
+    const k = holdersGate({ ...rows, amm_keys: new Set([rows.holders[0].address]) });
+    expect(k.status).toBe('pass');
   });
-  it('excludes program-owned accounts', () => {
+  it('excludes an account owned by a known AMM program (pool state), and says why', () => {
     const rows = mk([50, 3, 3, 2, 2, 2]);
-    const g = holdersGate({ ...rows, owners: { [rows.holders[0].address]: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA' } });
+    const g = holdersGate({ ...rows, owners: { [rows.holders[0].address]: 'LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo' } }); // Meteora DLMM
     expect(g.status).toBe('pass');
+    expect((g.metrics.excluded as any[])[0].class).toBe('amm_owned');
+  });
+  it('excludes the derived Raydium AMM v4 and CPMM authority PDAs', () => {
+    expect(AMM_AUTHORITY_PDAS['5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1']).toMatch(/Raydium AMM v4/);
+    expect(AMM_AUTHORITY_PDAS['GpMZbSM2GgvTKHJirzeGfMFoaZ8UR2X7F4v8vHTvxFbL']).toMatch(/Raydium CPMM/);
+    const rows = mk([50, 3, 3, 2, 2, 2]);
+    rows.holders[0].address = '5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1';
+    expect(holdersGate(rows).status).toBe('pass');
+  });
+  it('REGRESSION: supply parked in an attacker-owned PDA is counted, not excluded', () => {
+    const prog = Keypair.generate().publicKey;
+    const [pda] = PublicKey.findProgramAddressSync([Buffer.from('vault')], prog);
+    const rows = mk([90, 1, 1, 1, 1, 1]);
+    rows.holders[0].address = pda.toBase58();
+    const g = holdersGate({ ...rows, owners: { [pda.toBase58()]: null } });
+    expect(g.status).toBe('veto');
+    expect(g.metrics.unidentified_counted).toBe(1);
+    expect(g.metrics.top1_class).toBe('unidentified_controlled');
+    // same for a program-owned account of an unknown program
+    const g2 = holdersGate({ ...rows, owners: { [pda.toBase58()]: Keypair.generate().publicKey.toBase58() } });
+    expect(g2.status).toBe('veto');
+  });
+  it('exempts the sourced xStocks issuer wallet, but only that exact address', () => {
+    const issuer = HOLDER_ALLOWLIST[0];
+    expect(issuer.sources.length).toBeGreaterThanOrEqual(2);
+    const rows = mk([40, 3, 3, 2, 2, 2]);
+    rows.holders[0].address = issuer.address;
+    const g = holdersGate(rows);
+    expect(g.status).toBe('pass');
+    expect((g.metrics.excluded as any[])[0].class).toBe('issuer_allowlist');
+    // a different wallet holding the same share is still vetoed
+    expect(holdersGate(mk([40, 3, 3, 2, 2, 2])).status).toBe('veto');
+  });
+  it('does not count the incinerator as a holder', () => {
+    const rows = mk([60, 3, 3, 2, 2, 2]);
+    rows.holders[0].address = '1nc1nerator11111111111111111111111111111111';
+    expect(holdersGate(rows).status).toBe('pass');
   });
   it('is unverifiable on stale or too-few holders (fails closed)', () => {
     expect(holdersGate(mk([4, 3], {})).status).toBe('unverifiable');
@@ -128,6 +169,31 @@ describe('price gate', () => {
   it('RWA: severe off-peg vetoes', () => {
     const g = priceGate({ jupiter_price_usd: 380, reference: { kind: 'rwa_venues', venues: [v('binance', 350), v('bigone', 352), v('coinup', 351)] }, now_ms: now });
     expect(g.status).toBe('veto');
+  });
+});
+
+describe('price gate: circular reference is weak evidence, never a veto', () => {
+  const now = Date.now();
+  const ref = (circular: boolean, px = 100) => ({ kind: 'coin_price' as const, price_usd: px, last_updated_at_s: null, source: 'coingecko_onchain_pool' as const, circular });
+  it('marks a pool-derived reference weak and passes, even with a large deviation', () => {
+    const g = priceGate({ jupiter_price_usd: 130, reference: ref(true), now_ms: now });
+    expect(g.status).toBe('pass');
+    expect(g.evidence).toBe('weak');
+    expect(g.reasons).toEqual(['UNVERIFIABLE_REFERENCE']);
+    expect(g.metrics.reference_independent).toBe(false);
+    expect(g.explanation).toMatch(/Weak evidence/);
+  });
+  it('still vetoes when the reference is independent', () => {
+    const g = priceGate({ jupiter_price_usd: 130, reference: { ...ref(false), source: 'coingecko_global' }, now_ms: now });
+    expect(g.status).toBe('veto');
+    expect(g.evidence).toBeUndefined();
+  });
+  it('the weak flag surfaces as a caveat on an APPROVED verdict, not as a reason', () => {
+    const gates = [priceGate({ jupiter_price_usd: 100, reference: ref(true), now_ms: now })];
+    const agg = aggregate(gates);
+    expect(agg.kind).toBe('APPROVED');
+    expect(agg.reasons).toEqual([]);
+    expect(caveatsOf(gates)).toEqual(['UNVERIFIABLE_REFERENCE']);
   });
 });
 

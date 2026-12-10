@@ -1,6 +1,8 @@
 /** Policy v1. Pure, deterministic functions. No I/O, no clocks, no randomness, no LLM. */
 import { PublicKey } from '@solana/web3.js';
 import type { GateResult, JupiterQuoteRecord, ReasonCode } from '../core/types.js';
+import { AMM_PROGRAMS } from './amm-programs.js';
+import { BURN_SINKS, HOLDER_ALLOWLIST } from './allowlist.js';
 
 export const POLICY_VERSION = 'pfcb-policy-v1.0';
 
@@ -69,7 +71,31 @@ export interface HolderRow {
   value?: string | number;
 }
 
-export type HolderClass = 'wallet' | 'pool_address' | 'amm_key' | 'program_owned' | 'off_curve_pda';
+/**
+ * How a top holder is treated.
+ * Excluded from the concentration count ONLY when positively identified as pool custody, an issuer on the sourced
+ * allowlist, or a burn sink. Everything else, including unknown PDAs and unknown program-owned accounts, is counted.
+ */
+export type HolderClass =
+  | 'wallet'
+  | 'unidentified_controlled'
+  | 'pool_address'
+  | 'amm_key'
+  | 'amm_owned'
+  | 'amm_authority_pda'
+  | 'issuer_allowlist'
+  | 'burn_sink';
+
+const COUNTED: ReadonlySet<HolderClass> = new Set<HolderClass>(['wallet', 'unidentified_controlled']);
+
+/** Authority PDAs of AMMs whose pool vaults are owned by one shared PDA. Derived, not trusted from any list. */
+const AMM_AUTHORITY_SEEDS: Array<{ program: string; seed: string; label: string }> = [
+  { program: '675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8', seed: 'amm authority', label: 'Raydium AMM v4 authority' },
+  { program: 'CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C', seed: 'vault_and_lp_mint_auth_seed', label: 'Raydium CPMM authority' },
+];
+export const AMM_AUTHORITY_PDAS: Record<string, string> = Object.fromEntries(
+  AMM_AUTHORITY_SEEDS.map((x) => [PublicKey.findProgramAddressSync([Buffer.from(x.seed)], new PublicKey(x.program))[0].toBase58(), x.label]),
+);
 
 export function classifyHolder(
   address: string,
@@ -77,18 +103,21 @@ export function classifyHolder(
   ammKeys: Set<string>,
   owners: Record<string, string | null>,
 ): HolderClass {
+  if (BURN_SINKS[address]) return 'burn_sink';
+  if (HOLDER_ALLOWLIST.some((e) => e.address === address)) return 'issuer_allowlist';
   if (poolAddresses.has(address)) return 'pool_address';
   if (ammKeys.has(address)) return 'amm_key';
   const owner = owners[address];
-  if (owner && owner !== SYSTEM_PROGRAM) return 'program_owned';
+  if (owner && AMM_PROGRAMS[owner]) return 'amm_owned';
+  if (AMM_AUTHORITY_PDAS[address]) return 'amm_authority_pda';
+  if (owner && owner !== SYSTEM_PROGRAM) return 'unidentified_controlled';
   let onCurve = true;
   try {
     onCurve = PublicKey.isOnCurve(new PublicKey(address).toBytes());
   } catch {
     onCurve = false;
   }
-  if (!onCurve) return 'off_curve_pda';
-  return 'wallet';
+  return onCurve ? 'wallet' : 'unidentified_controlled';
 }
 
 export interface HoldersInput {
@@ -102,21 +131,25 @@ export interface HoldersInput {
 
 export function holdersGate(i: HoldersInput, p: Policy = policy): GateResult {
   const rows = i.holders.map((h) => ({ ...h, pct: Number(h.percentage), cls: classifyHolder(h.address, i.pool_addresses, i.amm_keys, i.owners) }));
-  const wallets = rows.filter((r) => r.cls === 'wallet').sort((a, b) => b.pct - a.pct);
-  const excluded = rows.filter((r) => r.cls !== 'wallet');
-  const top1 = wallets[0]?.pct ?? 0;
-  const top10 = wallets.slice(0, 10).reduce((s, r) => s + r.pct, 0);
+  const counted = rows.filter((r) => COUNTED.has(r.cls)).sort((a, b) => b.pct - a.pct);
+  const excluded = rows.filter((r) => !COUNTED.has(r.cls));
+  const unidentified = counted.filter((r) => r.cls === 'unidentified_controlled');
+  const top1 = counted[0]?.pct ?? 0;
+  const top10 = counted.slice(0, 10).reduce((s, r) => s + r.pct, 0);
   const ageS = i.last_updated_at ? (i.now_ms - Date.parse(i.last_updated_at)) / 1000 : null;
   const metrics: GateResult['metrics'] = {
     holders_returned: rows.length,
-    excluded_non_wallet: excluded.length,
-    top1_wallet_pct: round(top1, 4),
-    top1_wallet: wallets[0]?.address ?? null,
-    top10_wallet_pct: round(top10, 4),
+    excluded_count: excluded.length,
+    unidentified_counted: unidentified.length,
+    top1_pct: round(top1, 4),
+    top1_address: counted[0]?.address ?? null,
+    top1_class: counted[0]?.cls ?? null,
+    top10_pct: round(top10, 4),
     top1_max_pct: p.holders.top1_max_pct,
     top10_max_pct: p.holders.top10_max_pct,
     data_age_s: ageS === null ? null : Math.round(ageS),
     excluded: excluded.slice(0, 12).map((r) => ({ address: r.address, class: r.cls, pct: r.pct })),
+    unidentified: unidentified.slice(0, 8).map((r) => ({ address: r.address, pct: r.pct })),
   };
   if (rows.length < p.holders.min_holders) {
     return { gate: 'holders', status: 'unverifiable', reasons: ['INSUFFICIENT_REFERENCE'], metrics, explanation: `CoinGecko returned only ${rows.length} holders; concentration cannot be assessed.` };
@@ -126,13 +159,14 @@ export function holdersGate(i: HoldersInput, p: Policy = policy): GateResult {
   }
   const reasons: ReasonCode[] = [];
   if (top1 > p.holders.top1_max_pct || top10 > p.holders.top10_max_pct) reasons.push('TOP_HOLDER_CONCENTRATION');
+  const idNote = unidentified.length ? ` ${unidentified.length} unidentified program-controlled holder(s) are counted because they are not verified pool vaults.` : '';
   if (reasons.length) {
     return {
       gate: 'holders',
       status: 'veto',
       reasons,
       metrics,
-      explanation: `After excluding ${excluded.length} pool/program-controlled addresses, the largest wallet holds ${round(top1, 2)}% (limit ${p.holders.top1_max_pct}%) and the top 10 wallets hold ${round(top10, 2)}% (limit ${p.holders.top10_max_pct}%).`,
+      explanation: `After excluding ${excluded.length} verified pool, issuer or burn address(es), the largest holder holds ${round(top1, 2)}% (limit ${p.holders.top1_max_pct}%) and the top 10 hold ${round(top10, 2)}% (limit ${p.holders.top10_max_pct}%).${idNote}`,
     };
   }
   return {
@@ -140,7 +174,7 @@ export function holdersGate(i: HoldersInput, p: Policy = policy): GateResult {
     status: 'pass',
     reasons,
     metrics,
-    explanation: `Largest non-pool wallet holds ${round(top1, 2)}%, top 10 hold ${round(top10, 2)}%. Within limits.`,
+    explanation: `Largest counted holder holds ${round(top1, 2)}%, top 10 hold ${round(top10, 2)}%. Within limits.${idNote}`,
   };
 }
 
@@ -242,7 +276,7 @@ export interface PriceInput {
   jupiter_price_usd: number | null;
   reference:
     | { kind: 'rwa_venues'; venues: Array<{ market: string; price_usd: number; is_stale: boolean; is_anomaly: boolean; volume: number }> }
-    | { kind: 'coin_price'; price_usd: number | null; last_updated_at_s: number | null; source: 'coingecko_global' | 'coingecko_onchain' | 'coingecko_onchain_pool' }
+    | { kind: 'coin_price'; price_usd: number | null; last_updated_at_s: number | null; source: 'coingecko_global' | 'coingecko_onchain' | 'coingecko_onchain_pool'; /** True when the deepest CoinGecko pool behind this price is a pool Jupiter routes through. */ circular?: boolean }
     | null;
   now_ms: number;
 }
@@ -284,6 +318,22 @@ export function priceGate(i: PriceInput, p: Policy = policy): GateResult {
     }
     ref = i.reference.price_usd;
     maxDev = p.price.token_max_dev_pct;
+    if (i.reference.circular) {
+      // The reference is derived from the same pool Jupiter routes through, so agreement proves little. Record the
+      // number, show it as weak evidence, and never veto on it. The other gates still decide.
+      const d = (i.jupiter_price_usd / ref - 1) * 100;
+      metrics.reference_price_usd = ref;
+      metrics.deviation_pct = round(d, 4);
+      metrics.reference_independent = false;
+      return {
+        gate: 'price',
+        status: 'pass',
+        evidence: 'weak',
+        reasons: ['UNVERIFIABLE_REFERENCE'],
+        metrics,
+        explanation: `Weak evidence: no independent reference. CoinGecko's price ($${sig(ref)}) comes from a pool that Jupiter also routes through (${d > 0 ? '+' : ''}${round(d, 2)}%), so this check is not a cross-venue confirmation and cannot veto.`,
+      };
+    }
   }
   const dev = (i.jupiter_price_usd / ref - 1) * 100;
   metrics.reference_price_usd = ref;
@@ -296,6 +346,10 @@ export function priceGate(i: PriceInput, p: Policy = policy): GateResult {
 }
 
 // ---------------------------------------------------------------- aggregation
+export function caveatsOf(gates: GateResult[]): ReasonCode[] {
+  return [...new Set(gates.filter((g) => g.evidence === 'weak').flatMap((g) => g.reasons))] as ReasonCode[];
+}
+
 export function aggregate(gates: GateResult[]) {
   const vetoes = gates.filter((g) => g.status === 'veto');
   const unver = gates.filter((g) => g.status === 'unverifiable');
@@ -304,7 +358,8 @@ export function aggregate(gates: GateResult[]) {
   if (vetoes.length) return { kind: 'VETO_TOXIC' as const, reasons: reasons(vetoes), summary: vetoes.map((g) => g.explanation).join(' ') };
   if (unver.length) return { kind: 'REFUSED_UNVERIFIABLE' as const, reasons: reasons(unver), summary: unver.map((g) => g.explanation).join(' ') };
   if (refuse.length) return { kind: 'REFUSED_OVERSIZE' as const, reasons: reasons(refuse), summary: refuse.map((g) => g.explanation).join(' ') };
-  return { kind: 'APPROVED' as const, reasons: [] as ReasonCode[], summary: 'All gates passed.' };
+  const caveats = reasons(gates.filter((g) => g.evidence === 'weak'));
+  return { kind: 'APPROVED' as const, reasons: [] as ReasonCode[], summary: caveats.length ? 'All gates passed. Caveat: the price check rested on weak (non-independent) evidence.' : 'All gates passed.' };
 }
 
 export function round(n: number, d = 2) {

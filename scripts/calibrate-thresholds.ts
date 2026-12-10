@@ -30,7 +30,7 @@ for (const s of sample) {
     const g = Object.fromEntries(r.verdict.gates.map((x) => [x.gate, x]));
     rows.push({
       symbol: s.symbol, mint: s.mint, origin: s.origin, verdict: r.verdict.kind, reasons: r.verdict.reasons, safe_max: r.verdict.safe_max_usd_size,
-      top1: g.holders?.metrics.top1_wallet_pct, top10: g.holders?.metrics.top10_wallet_pct, excluded: g.holders?.metrics.excluded_non_wallet,
+      top1: g.holders?.metrics.top1_pct, top10: g.holders?.metrics.top10_pct, excluded: g.holders?.metrics.excluded_count,
       tvl: g.liquidity?.metrics.advertised_tvl_usd, safe: g.liquidity?.metrics.safe_max_usd_size, ghost: g.liquidity?.metrics.ghost_ratio,
       dev: g.price?.metrics.deviation_pct, statuses: r.verdict.gates.map((x) => `${x.gate}:${x.status}`).join(' '),
     });
