@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# LEGACY: installs the original VM + Cloudflare quick-tunnel setup. Production now runs on AWS behind Caddy; see docs/DEPLOY.md.
 # Installs and starts both services on this VM (needs sudo). Prints the public URL.
 set -euo pipefail
 cd "$(dirname "$0")"
