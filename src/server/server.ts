@@ -14,6 +14,7 @@ import { EvidenceStore, hashBundle } from '../evidence/store.js';
 import { policy } from '../policy/policy.js';
 import { cacheStats, LiveSource } from '../providers/live.js';
 import type { CapturedSnapshot } from '../providers/replay.js';
+import type { EvidenceSource } from '../providers/types.js';
 import { Signer } from '../signer/signer.js';
 import { existsSync as exists } from 'node:fs';
 import { DailyQuota, SlidingLimiter } from './ratelimit.js';
@@ -39,7 +40,7 @@ const evId = /^[a-f0-9]{64}$/;
 const sigRe = /^[1-9A-HJ-NP-Za-km-z]{60,100}$/;
 const mintRe = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
-export async function buildServer(opts: { store?: EvidenceStore; breaker?: CircuitBreaker; llmEnabled?: boolean } = {}): Promise<FastifyInstance> {
+export async function buildServer(opts: { store?: EvidenceStore; breaker?: CircuitBreaker; llmEnabled?: boolean; liveSource?: () => EvidenceSource } = {}): Promise<FastifyInstance> {
   const app = Fastify({ logger: { level: 'info', redact: ['req.headers.authorization'] }, trustProxy: config.trustProxy, bodyLimit: 20_000 });
   const store = opts.store ?? new EvidenceStore();
   let signer: Signer | null = null;
@@ -165,7 +166,7 @@ export async function buildServer(opts: { store?: EvidenceStore; breaker?: Circu
     const p = intentSchema.safeParse(req.body);
     if (!p.success) return reply.code(400).send({ error: 'bad_request', issues: p.error.issues });
     try {
-      const out = await breaker.submit({ mint: p.data.mint, claimed_symbol: p.data.symbol, usd_size: p.data.usd_size, rwa_id: p.data.rwa_id, rationale: p.data.rationale }, { source: new LiveSource(), allowSettlement: p.data.settle === true });
+      const out = await breaker.submit({ mint: p.data.mint, claimed_symbol: p.data.symbol, usd_size: p.data.usd_size, rwa_id: p.data.rwa_id, rationale: p.data.rationale }, { source: opts.liveSource ? opts.liveSource() : new LiveSource(), allowSettlement: p.data.settle === true && !!config.adminToken && req.headers['x-pfcb-admin'] === config.adminToken });
       return out;
     } catch (e) {
       return reply.code(502).send({ error: 'engine_error', message: (e as Error).message });
@@ -217,7 +218,7 @@ export async function buildServer(opts: { store?: EvidenceStore; breaker?: Circu
     active++;
     void (async () => {
       try {
-        await runAgent({ breaker, market, runId: run.id, emit, allowSettlement: true, maxTrades: 3 }, useLlm ? llm : null, brief, plan);
+        await runAgent({ breaker, market, runId: run.id, emit, allowSettlement: p.data.mode === 'live', maxTrades: 3 }, useLlm ? llm : null, brief, plan);
       } catch (e) {
         emit({ type: 'error', message: (e as Error).message });
       } finally {

@@ -31,6 +31,8 @@ export function assertSignable(result: PreflightResult, nowMs = Date.now(), maxA
   if (!isEngineIssued(result)) throw new SigningRefused('verdict was not issued by the circuit-breaker engine');
   const b = result.bundle;
   if (!result.approved || b.verdict.kind !== 'APPROVED') throw new SigningRefused(`verdict is ${b.verdict.kind}, not APPROVED`);
+  // Replayed snapshots are for demonstration. Only evidence fetched live may move funds, however fresh its bundle timestamp looks.
+  if (b.verdict.data_source.mode !== 'live') throw new SigningRefused(`evidence mode is ${b.verdict.data_source.mode}; only live evidence can be signed`);
   if (!(b.final_order_size > 0) || b.final_order_size !== b.agent_intent.usd_size) throw new SigningRefused('final_order_size does not match approved intent');
   if (b.verdict.gates.some((g) => g.status !== 'pass')) throw new SigningRefused('not every gate passed');
   const age = nowMs - Date.parse(b.timestamp_utc);

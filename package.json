@@ -15,7 +15,6 @@
     "capture": "tsx scripts/capture-incidents.ts",
     "calibrate": "tsx scripts/calibrate-thresholds.ts",
     "verify": "tsx scripts/verify.ts",
-    "sim:mainnet": "tsx scripts/simulate-mainnet.ts",
     "scan:secrets": "tsx scripts/scan-secrets.ts"
   },
   "dependencies": {

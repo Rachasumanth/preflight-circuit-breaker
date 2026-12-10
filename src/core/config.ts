@@ -17,13 +17,15 @@ loadEnv();
 
 const num = (v: string | undefined, d: number) => (v !== undefined && v !== '' && !Number.isNaN(Number(v)) ? Number(v) : d);
 
+const cluster = (process.env.SETTLEMENT_CLUSTER ?? 'devnet') as 'devnet' | 'mainnet';
+
 export const config = {
   coingeckoKey: process.env.COINGECKO_API_KEY ?? '',
   coingeckoBase: process.env.COINGECKO_BASE_URL ?? 'https://pro-api.coingecko.com/api/v3',
   jupiterBase: process.env.JUPITER_BASE_URL ?? 'https://lite-api.jup.ag/swap/v1',
   mainnetRpc: process.env.SOLANA_RPC_URL ?? 'https://api.mainnet-beta.solana.com',
   devnetRpc: process.env.SOLANA_DEVNET_RPC_URL ?? 'https://api.devnet.solana.com',
-  cluster: (process.env.SETTLEMENT_CLUSTER ?? 'devnet') as 'devnet' | 'mainnet',
+  cluster,
   signerPath: resolve(ROOT, process.env.SIGNER_KEYPAIR_PATH ?? './keys/signer.json'),
   vaultPath: resolve(ROOT, process.env.VAULT_KEYPAIR_PATH ?? './keys/vault.json'),
   llmBase: process.env.LLM_BASE_URL ?? 'https://api.groq.com/openai/v1',
@@ -35,7 +37,10 @@ export const config = {
   /** Devnet demo notional: lamports transferred per USD of approved order. */
   lamportsPerUsd: num(process.env.DEMO_LAMPORTS_PER_USD, 1000),
   /** Hard caps protecting the public arena. */
-  maxSettlementUsd: num(process.env.MAX_SETTLEMENT_USD, 100000),
+  // Mainnet default is deliberately tiny: a public arena must not be able to size a real swap.
+  maxSettlementUsd: num(process.env.MAX_SETTLEMENT_USD, cluster === 'mainnet' ? 2 : 1000),
+  /** If set, /api/preflight may settle only when the caller sends this value in x-pfcb-admin. */
+  adminToken: process.env.PFCB_ADMIN_TOKEN ?? '',
   dailySettlementCap: num(process.env.DAILY_SETTLEMENT_CAP, 200),
   llmRunsPerIpPerMin: num(process.env.LLM_RUNS_PER_IP_PER_MIN, 2),
   llmRunsPerDay: num(process.env.LLM_RUNS_PER_DAY, 300),
