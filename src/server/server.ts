@@ -41,7 +41,10 @@ const sigRe = /^[1-9A-HJ-NP-Za-km-z]{60,100}$/;
 const mintRe = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 export async function buildServer(opts: { store?: EvidenceStore; breaker?: CircuitBreaker; llmEnabled?: boolean; liveSource?: () => EvidenceSource } = {}): Promise<FastifyInstance> {
-  const app = Fastify({ logger: { level: 'info', redact: ['req.headers.authorization'] }, trustProxy: config.trustProxy, bodyLimit: 20_000 });
+  // Trust exactly one hop: the reverse proxy directly in front of us (Caddy). `true` would believe whatever a client
+  // writes at the front of X-Forwarded-For.
+  const trustOneHop = (_addr: string, hop: number) => hop < 1;
+  const app = Fastify({ logger: { level: 'info', redact: ['req.headers.authorization'] }, trustProxy: config.trustProxy ? trustOneHop : false, bodyLimit: 20_000 });
   const store = opts.store ?? new EvidenceStore();
   let signer: Signer | null = null;
   try {
@@ -70,7 +73,9 @@ export async function buildServer(opts: { store?: EvidenceStore; breaker?: Circu
     }
   });
 
-  const ip = (req: FastifyRequest) => (config.trustProxy ? String(req.headers['cf-connecting-ip'] ?? req.ip) : req.ip);
+  // req.ip already honours the single trusted proxy hop. Never read client-supplied headers such as cf-connecting-ip here:
+  // behind Caddy (not Cloudflare) they are attacker-controlled and would let anyone dodge every per-IP limit.
+  const ip = (req: FastifyRequest) => req.ip;
 
   // ------------------------------------------------------------ meta
   app.get('/api/health', async () => {

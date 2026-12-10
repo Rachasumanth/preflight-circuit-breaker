@@ -35,10 +35,11 @@ export const config = {
   host: process.env.HOST ?? '127.0.0.1',
   dbPath: resolve(ROOT, process.env.DB_PATH ?? './.data/evidence.db'),
   /** Devnet demo notional: lamports transferred per USD of approved order. */
-  lamportsPerUsd: num(process.env.DEMO_LAMPORTS_PER_USD, 1000),
+  lamportsPerUsd: num(process.env.DEMO_LAMPORTS_PER_USD, 100),
   /** Hard caps protecting the public arena. */
   // Mainnet default is deliberately tiny: a public arena must not be able to size a real swap.
-  maxSettlementUsd: num(process.env.MAX_SETTLEMENT_USD, cluster === 'mainnet' ? 2 : 1000),
+  // Devnet: the transfer is a demo notional to our own vault, so the cap only has to cover the engine's $50k ladder top.
+  maxSettlementUsd: num(process.env.MAX_SETTLEMENT_USD, cluster === 'mainnet' ? 2 : 50000),
   /** If set, /api/preflight may settle only when the caller sends this value in x-pfcb-admin. */
   adminToken: process.env.PFCB_ADMIN_TOKEN ?? '',
   dailySettlementCap: num(process.env.DAILY_SETTLEMENT_CAP, 200),

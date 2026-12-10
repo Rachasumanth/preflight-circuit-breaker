@@ -1,5 +1,6 @@
 import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js';
 import { describe, expect, it } from 'vitest';
+import { config } from '../src/core/config.js';
 import { fetchMemo } from '../src/evidence/chain.js';
 import { hashBundle } from '../src/evidence/store.js';
 import { preflight, type PreflightResult } from '../src/engine/preflight.js';
@@ -80,7 +81,7 @@ describe.skipIf(!up)('settlement on a real Solana validator (local)', () => {
     expect(vaultBal).toBe(await conn.getMinimumBalanceForRentExemption(0)); // first settlement tops the new vault up to rent-exempt
     const second = await signer.settle(await preflight(intent(250), fakeSource({ impact: (u) => u / 100000 })));
     expect(second.signature).not.toBe(s.signature);
-    expect(await conn.getBalance(new PublicKey(vault))).toBe(vaultBal + 250 * 1000);
+    expect(await conn.getBalance(new PublicKey(vault))).toBe(vaultBal + 250 * config.lamportsPerUsd);
   });
 
   it('never lands a transaction for a vetoed verdict', async () => {

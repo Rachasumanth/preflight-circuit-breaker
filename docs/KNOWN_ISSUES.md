@@ -1,12 +1,23 @@
-# Known issues (from the post-build audit, 2026-12-10)
+# Known issues
 
-Fixed in this commit: replayed evidence could pass the signing check; anonymous callers could request settlement via `POST /api/preflight {settle:true}`; replay arena runs requested settlement; default settlement cap was $100,000; `package.json` referenced a missing script.
+Last audit: 2026-12-10. Items 1-4 of the first audit are fixed (see below). What remains is listed first.
 
-Open. These are policy decisions, not bugs with one obvious fix:
+## Open
+1. **Devnet settlement on a public cluster has not been demonstrated.** The signer needs devnet SOL (the RPC faucet is closed). The on-chain path is tested on a local validator (`npm run test:chain`, 4 tests). Check `signer_balance_sol` in `/api/health`.
+2. **Mainnet swap path is untested with funds.** `src/signer/mainnet.ts` is unit-tested for instruction assembly only. The public deployment uses devnet.
+3. **Issuer allowlist rests on a community label.** `S7vYFFWH...` is labelled "xStock Minter" on Dune and corroborated on-chain, but is not named in xStocks' own docs. See `docs/POLICY.md`.
+4. **Unidentified protocol custody is counted as concentration.** JUP's largest holder is one (24.8% of supply, limit 35%). Tokens with a large unidentified custody account can be vetoed until the account is identified and allowlisted with a source.
+5. **No real off-peg tokenized-stock incident has been captured.** All four xStocks were within 0.4% of reference at the capture time. The off-peg replay is a real memecoin incident (ZCAT).
+6. **Price reference for long-tail coins can be circular.** Now reported as weak evidence and never a veto, so a manipulated pool with no independent reference is not caught by Gate 3. Gates 0-2 still apply.
+7. **Single-process design.** The signer and the agent code run in one Node process. The agent has no access to the key through any tool, but this is not process isolation.
+8. **Public HTTP API calls to `/api/preflight` are rate limited per IP only.** There is no global CoinGecko credit budget.
+9. **Groq free tier.** Daily/per-minute detection is tested against assumed message formats; no real 429 has been observed.
 
-1. **Holder gate can be bypassed.** Holders that are off-curve PDAs or program-owned are excluded from concentration, so supply parked in an attacker-controlled PDA is not counted (reproduced: 90% of supply in a PDA passes with top1 = 1%). Excluded classes need to be restricted to positively identified AMM/pool accounts.
-2. **Holder gate vetoes tokenized stocks.** One non-pool wallet (`S7vYFFWH6BjJyEsdrPQpqpYTqLTrPRK6KW3VwsJuRaS`) holds 39.7% of TSLAx and 78.9% of AAPLx, so both are vetoed. It is likely issuer or market-maker inventory but CoinGecko does not label it.
-3. **Price gate is partly circular for long-tail tokens.** When CoinGecko has no aggregated price, the reference is the deepest CoinGecko pool, which Jupiter also routes through (true for all 6 captured incidents). Such a pass is weak evidence. The gate's `reference_source` metric says which kind was used.
-4. **Evidence hash is reproducible only with RFC 8785 (JCS) number formatting.** Plain `json.dumps` gives different bytes (`1.88e-06` vs `0.00000188`). Use a JCS library or `scripts/verify.ts`.
-5. **Devnet settlement has not landed on a public cluster.** The signer is unfunded (faucets closed). Verified only on a local validator.
-6. **Public URL is a quick tunnel** and changes when the tunnel restarts.
+## Fixed after the 2026-12-10 audit
+- Replayed evidence could pass the signing check. The signer now refuses any evidence whose mode is not `live`.
+- Anonymous callers could request settlement through `/api/preflight`. It now requires `PFCB_ADMIN_TOKEN`.
+- The holder gate could be bypassed by parking supply in an unidentified PDA. Unidentified controlled accounts are now counted.
+- The holder gate vetoed tokenized stocks because of the issuer wallet. A sourced allowlist entry fixes it.
+- A circular price reference was presented as a cross-check. It is now flagged as weak evidence.
+- The evidence hash was not reproducible outside JavaScript. RFC 8785 is documented and checked with an independent library.
+- Settlement tests were silently skipped without a validator. `npm run test:chain` starts and stops its own.

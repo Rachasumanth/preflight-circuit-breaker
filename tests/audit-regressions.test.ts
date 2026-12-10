@@ -66,3 +66,36 @@ describe('audit: anonymous callers cannot trigger signing', () => {
     expect(calls).toEqual(['settle']);
   });
 });
+
+describe('audit: per-IP limits cannot be dodged with a forged cf-connecting-ip header', () => {
+  async function hammer(trustProxy: boolean, header: (i: number) => Record<string, string>) {
+    const prev = config.trustProxy;
+    config.trustProxy = trustProxy;
+    try {
+      const server = await buildServer({ store: new EvidenceStore(':memory:'), breaker: new CircuitBreaker(new EvidenceStore(':memory:'), null), llmEnabled: false });
+      const codes: number[] = [];
+      for (let i = 0; i < 26; i++) {
+        const r = await server.inject({ method: 'POST', url: '/api/preflight', payload: {}, remoteAddress: '203.0.113.7', headers: header(i) });
+        codes.push(r.statusCode);
+      }
+      return codes;
+    } finally {
+      config.trustProxy = prev;
+    }
+  }
+  it('ignores cf-connecting-ip entirely (behind Caddy it is attacker-controlled)', async () => {
+    // Client forges a different cf-connecting-ip AND prepends a fake XFF entry; the proxy appends the real address.
+    const codes = await hammer(true, (i) => ({ 'cf-connecting-ip': `10.9.8.${i}`, 'x-forwarded-for': `10.0.0.${i}, 198.51.100.9` }));
+    expect(codes.filter((c) => c === 429).length).toBeGreaterThanOrEqual(5);
+  });
+  it('without a trusted proxy, forged forwarding headers are ignored too', async () => {
+    const codes = await hammer(false, (i) => ({ 'cf-connecting-ip': `10.9.8.${i}`, 'x-forwarded-for': `10.7.7.${i}` }));
+    expect(codes.filter((c) => c === 429).length).toBeGreaterThanOrEqual(5);
+  });
+  it('different real client addresses are limited separately', async () => {
+    const server = await buildServer({ store: new EvidenceStore(':memory:'), breaker: new CircuitBreaker(new EvidenceStore(':memory:'), null), llmEnabled: false });
+    for (let i = 0; i < 25; i++) await server.inject({ method: 'POST', url: '/api/preflight', payload: {}, remoteAddress: '203.0.113.7' });
+    const other = await server.inject({ method: 'POST', url: '/api/preflight', payload: {}, remoteAddress: '203.0.113.8' });
+    expect(other.statusCode).toBe(400);
+  });
+});

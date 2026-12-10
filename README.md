@@ -1,76 +1,122 @@
 # Pre-Flight Circuit Breaker
 
-Deterministic economic-safety gate between autonomous Solana trading agents and onchain execution. Built for the CoinGecko "Long Tail" hackathon (AI Agents track).
+**Live arena:** https://preflight.100-49-174-38.sslip.io (no login, no wallet)
 
-An agent submits a **trade intent**. The Circuit Breaker pulls fresh CoinGecko Analyst data and live Jupiter quotes, runs rule-based gates, and then either **signs and broadcasts the transaction itself** or returns a **hard refusal with a structured `safe_max_usd_size`**. The agent (an LLM) never holds or sees the private key and cannot argue past a failed check.
+A deterministic safety gate between autonomous Solana trading agents and on-chain execution, built for the CoinGecko *Long Tail* hackathon (AI Agents track).
 
-- Zero-wallet public arena with a real LLM agent loop (tool calling, re-plans after oversize refusals).
-- Two labeled modes: `[LIVE MAINNET MODE]` (live CoinGecko + Jupiter data) and `[CAPTURED REAL INCIDENT REPLAY]` (raw payloads recorded from real markets, replayed through the same engine).
-- Every verdict is hashed (SHA-256 over canonical JSON). Approved trades carry `pfcb:v1:<hash>` in a Memo instruction **inside the same atomic transaction** as the settlement. The UI has a one-click **Re-Hash & Verify Against Onchain Memo** button that recomputes the hash in the browser.
+An agent submits a **trade intent**. The Circuit Breaker pulls fresh CoinGecko data and live Jupiter quotes, runs rule-based gates, and then does one of two things:
+
+- **signs and broadcasts the transaction itself**, with a hash of the exact evidence inside the same atomic transaction, or
+- **returns a refusal** with a structured `safe_max_usd_size`, so the agent can re-plan.
+
+The agent never holds the private key and cannot argue past a failed check. The verdict logic is plain code: no LLM decides anything.
+
+![Tokenized stock approved on strong evidence](docs/screenshots/03-replay-tokenized-stock-approved.png)
+
+| | |
+|---|---|
+| ![Live scenarios](docs/screenshots/01-arena-live-scenarios.png) | ![Off-peg veto](docs/screenshots/02-replay-offpeg-veto.png) |
+| ![Re-hash and verify](docs/screenshots/04-evidence-rehash-verify.png) | ![LLM agent re-plans](docs/screenshots/05-live-llm-agent-replan.png) |
+
+## Built during the hackathon (from Dec 1)
+
+This is a new project. The first commit is dated 2026-12-10 (see `git log`), inside the 1-15 December build window. Nothing existed before. It is not a template or a Builder Kit recipe.
+
+## What it does
+
+1. **Identity gate.** The ticker the agent claims must match CoinGecko's record for that mint, and no higher-ranked Solana asset may own the same ticker (impostor check).
+2. **Top-holder concentration gate.** From CoinGecko `top_holders`. Only verified pool custody, burn addresses and one sourced issuer wallet are excluded. Unidentified program-controlled holders are counted.
+3. **Ghost-liquidity and slippage gate.** Advertised CoinGecko pool TVL is compared with live stepped Jupiter quotes ($10 up to $50k, bisected) under a 2% impact ceiling. It returns the exact `safe_max_usd_size`.
+4. **Cross-venue price gate.** Jupiter's price against CoinGecko's global price, or for tokenized stocks the median of fresh off-Solana venues from `/rwas/{id}/tickers`. When the only reference is the pool Jupiter routes through, the result is marked **weak evidence** and cannot veto.
+
+Rules, thresholds and their evidence are in [`docs/POLICY.md`](docs/POLICY.md) and [`docs/CALIBRATION.md`](docs/CALIBRATION.md).
+
+## How CoinGecko API is used
+
+CoinGecko data decides every verdict. All calls are server-side with the Analyst-plan key in a header.
+
+| Endpoint | Used for |
+|---|---|
+| `/onchain/networks/solana/tokens/{mint}/info` | Identity gate: symbol, decimals, CoinGecko coin id, honeypot flag |
+| `/onchain/networks/solana/tokens/{mint}/top_holders` | Holder-concentration gate (up to 40 holders) |
+| `/onchain/networks/solana/tokens/{mint}/pools` | Advertised TVL for the ghost-liquidity gate; pool addresses for holder classification; fallback reference price |
+| `/search`, `/coins/{id}` | Ticker-collision (impostor) check |
+| `/simple/price`, `/simple/token_price/solana` | Independent price reference for the price gate |
+| `/rwas/{id}/tickers?depth=true` | Multi-venue reference for tokenized stocks |
+| `/onchain/networks/solana/trending_pools`, `/onchain/search/pools`, `/onchain/networks/solana/tokens/multi/{mints}` | The agent's candidate discovery |
+
+Every verdict stores the raw CoinGecko payloads it used, so each number is traceable. CoinGecko is credited next to the data in the UI, following the [attribution guide](https://brand.coingecko.com/resources/attribution-guide).
+
+## How Solana is used
+
+- **Signing and execution.** The Circuit Breaker is the only component that reads the key (`keys/signer.json`). It builds the transaction, simulates it, signs and sends it.
+- **Verifiable on-chain record.** Every approved trade carries a Memo instruction `pfcb:v1:<sha256 of the evidence bundle>` in the **same atomic transaction** as the settlement. Anyone can recompute the hash and compare it with the Memo.
+- **On-chain data.** Solana RPC `getMultipleAccounts` classifies each top holder by owner program. Raydium authority PDAs are derived from program ids and seeds. Jupiter quotes provide executable depth.
+- **Settlement.** On devnet: a signed transaction with the Memo plus a demo transfer to a settlement vault. Jupiter has no devnet liquidity, so **there is no real swap on devnet**, and the UI says so. A mainnet path (Jupiter `/swap-instructions` built from the exact quote in the bundle, Memo in the same v0 transaction) is implemented but has not been run with funds.
 
 ## Honest scope
 
 | Item | Status |
 |---|---|
-| Data | Live CoinGecko Analyst + Jupiter quotes + Solana RPC. Nothing synthesized. |
-| Settlement | **Solana devnet demo transfer** + Memo, atomically. Jupiter has no devnet liquidity, so there is no real swap on devnet. Labeled as such everywhere in the UI. |
-| Mainnet swap path | Implemented (`src/signer/mainnet.ts`: Jupiter `/swap-instructions` from the exact quote in the evidence bundle, Memo in the same v0 transaction). Not exercised with funds. Unit-tested for instruction assembly only. |
-| Concentration gate | **Top-Holder Concentration & Ghost-TVL Trap**. It uses CoinGecko `top_holders` (up to 40) and does not parse per-LP CLMM NFT positions. |
-| Thresholds | Chosen from a 45-token live sample (`docs/CALIBRATION.md`). They are policy choices, not proofs. |
+| Data | Live CoinGecko Analyst + Jupiter quotes + Solana RPC. Replay mode serves unmodified captured payloads and is labelled with the capture time. Nothing is synthesized. |
+| Settlement | Devnet demo transfer + Memo. Check `signer_balance_sol` in `/api/health`: when it is 0 the signer cannot pay fees, and approved verdicts are stored with a note that settlement was skipped. |
+| Replay mode | Never settles. The signer refuses any evidence that was not fetched live. |
+| Tests | `npm test` plus `npm run test:chain` (starts its own local validator). |
+| Known limits | [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md) |
 
-## Quick start
+## Run it yourself
 
 ```bash
-git clone <repo> && cd preflight-circuit-breaker
-npm install
+git clone https://github.com/Rachasumanth/preflight-circuit-breaker && cd preflight-circuit-breaker
+npm install                   # Node 22.5 or newer (uses node:sqlite)
 cp .env.example .env          # fill COINGECKO_API_KEY, SOLANA_RPC_URL, SOLANA_DEVNET_RPC_URL, LLM_API_KEY
-npm run setup:keys            # creates keys/signer.json + keys/vault.json (gitignored), tries a devnet airdrop
-npm test                      # 60 tests
+npm run setup:keys            # creates keys/signer.json and keys/vault.json (gitignored)
+npm test                      # unit, engine, replay, API, MCP tests
+npm run test:chain            # settlement tests on a throwaway local validator (needs solana-test-validator)
 npm start                     # http://127.0.0.1:8080
 ```
 
-Devnet SOL: the public RPC faucet is closed. If the airdrop in `setup:keys` fails, claim devnet SOL for the printed signer address at <https://faucet.solana.com> (GitHub login). Until the signer has SOL, approved verdicts are still produced and stored, and the response says settlement was skipped.
+The LLM is any OpenAI-compatible endpoint (Groq by default). Without an LLM key the arena uses a labelled scripted planner. Devnet SOL: the public RPC faucet is closed, so request it for the signer address at <https://faucet.solana.com>.
 
-Environment variables are listed in `.env.example` and `src/core/config.ts`. The CoinGecko key, Helius RPC key and LLM key are read server-side only and never sent to the browser or stored in evidence bundles (URLs are recorded without keys, the key goes in a header).
-
-## Use it as a library or API
+## Use it as an API
 
 ```bash
-curl -s localhost:8080/api/preflight -H 'content-type: application/json' -d '{
-  "mint":"DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263","symbol":"Bonk","usd_size":500}'
+curl -s https://preflight.100-49-174-38.sslip.io/api/preflight -H 'content-type: application/json' -d '{
+  "mint":"XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB","symbol":"TSLAx","usd_size":1000,"rwa_id":"tesla"}'
 ```
 
-Returns `verdict_kind`, `reasons`, `safe_max_usd_size`, per-gate numbers, and `evidence_hash`. Add `"settle": true` to sign and send on the configured cluster (subject to caps).
+Returns `verdict_kind`, `reasons`, `caveats`, `safe_max_usd_size`, per-gate numbers and an `evidence_hash`. This endpoint never signs for anonymous callers.
+
+## Use it from any agent (MCP)
+
+`npm run mcp` starts an MCP server with `preflight_check`, `execute_if_approved` (disabled unless `PFCB_MCP_ALLOW_EXECUTE=1`) and `get_policy`. Setup for Claude Code, Cursor and a Solana Agent Kit example are in [`docs/MCP.md`](docs/MCP.md). The Agent Kit snippet there is an illustration and has not been run against Agent Kit.
 
 ## Verify a settlement yourself
 
-- UI: open any settled trade, click **Re-Hash & Verify Against Onchain Memo**. The browser re-downloads the bundle, canonicalizes it with `shared/canonical.js`, hashes it, and compares with the Memo that the server fetched from a Solana RPC.
-- CLI (talks to the Solana RPC directly): `npm run verify -- <evidence-hash | tx-signature>`
+- **In the browser:** open a settled trade and click **Re-Hash & Verify Against Onchain Memo**.
+- **Independently in Python** (no code from this repo; `pip install jcs`): `python3 scripts/verify_jcs.py <evidence-hash | tx-signature>`. The bundle is canonicalized with RFC 8785 and hashed with SHA-256.
+- **Node:** `npm run verify -- <evidence-hash | tx-signature>`
 
 ## Architecture
 
 ```
 Agent (LLM, no key) --intent--> CircuitBreaker.submit()
                                    |- providers: CoinGecko (cache, rate gate), Jupiter, Solana RPC   [live | replay]
-                                   |- policy v1: identity, holders, liquidity, price  (pure functions)
+                                   |- policy: identity, holders, liquidity, price  (pure functions)
                                    |- evidence store (SQLite): canonical bundle + sha256
                                    '- Signer (only module that reads keys/signer.json)
-                                        refuses unless: engine-issued, APPROVED, every gate pass, evidence < 90 s old
+                                        refuses unless: engine-issued, live evidence, APPROVED, every gate pass, < 90 s old
                                         tx = [Memo "pfcb:v1:<sha256>", settlement ix]  -> simulate -> sign -> send
 ```
 
-Details: `docs/ARCHITECTURE.md`, `docs/POLICY.md`, `docs/CALIBRATION.md`, `docs/DEPLOY.md`.
+More: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 ## Public arena protection
 
-Server-side CoinGecko key only. TTL cache per endpoint (30-300 s) with in-flight de-duplication and stale-if-error. A rate gate caps CoinGecko at 6 requests per second. Pre-warmed cache for the default tokens every 5 minutes. Per-IP limits: 120 API requests per minute, 2 LLM runs per minute, 20 `/api/preflight` calls per minute. Daily LLM run quota, concurrency cap, per-swap and daily settlement caps. When the LLM provider is rate-limited the arena says so and continues with a labeled scripted planner.
-
-## Tests
-
-`npm test` runs 60 tests: canonical JSON and SHA-256 (including the pure-JS browser fallback), every gate with boundary values, the engine with fake providers (approve, oversize then re-plan, spoofed ticker, impostor, concentration, ghost TVL, off-peg, closed-market, provider failure, stale data), the signing boundary, replay regression on captured incidents, the HTTP API, and a settlement test against a real `solana-test-validator` (skipped automatically when none is running on `127.0.0.1:8899`).
+CoinGecko key server-side only. TTL cache per endpoint with in-flight de-duplication and stale-if-error, a 6 requests/second gate, per-IP limits (API, LLM runs, `/api/preflight`), a daily LLM quota, a concurrency cap, and per-swap and daily settlement caps. Groq 429s are retried with jittered backoff, then the arena falls back to a smaller Groq model, then to a labelled scripted planner.
 
 ## Secrets
 
-`npm run scan:secrets` checks the working tree and git history for every secret value in `.env`. Keys pasted into chats during development must be rotated before the repo goes public.
+Keys live in `.env` and `keys/`, both gitignored. `npm run scan:secrets` checks the working tree and git history for every secret value in `.env`.
 
-Powered by the CoinGecko API.
+Market data provided by [CoinGecko](https://www.coingecko.com). On-chain data provided by [GeckoTerminal](https://www.geckoterminal.com). Powered by [CoinGecko API](https://www.coingecko.com/en/api/).

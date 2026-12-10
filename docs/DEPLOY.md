@@ -1,14 +1,26 @@
-# Deploy on this VM
+# Deployment
 
-The app runs under systemd and is published through a Cloudflare quick tunnel, which needs no inbound ports (the VM's security group only opens SSH).
+Public URL: **https://preflight.100-49-174-38.sslip.io** (AWS host, Caddy terminates HTTPS and proxies to `127.0.0.1:8080`, SSE flush on).
 
+## How it runs
+- systemd unit `preflight` on the host, working directory `/srv/preflight`, `EnvironmentFile=/etc/longtail/preflight.env` (mode 600), signer key at `/srv/preflight/keys/` (mode 600).
+- `TRUST_PROXY=1`: the server trusts exactly one proxy hop (Caddy) to determine the client IP for rate limits. It does not read `cf-connecting-ip` or any other client-supplied header.
+- The evidence database lives in `/srv/preflight/.data/` and is never overwritten by a deploy.
+
+## Redeploy
 ```bash
-npm install && npm run setup:keys
-sudo ./deploy/install.sh        # installs pfcb.service + pfcb-tunnel.service, prints the https://*.trycloudflare.com URL
+~/manager/deploy/preflight.sh                 # rsync the tree, restart, wait for /api/health = 200
+~/manager/deploy/preflight.sh --sync-secrets  # also re-copy .env and keys/ (only when they changed)
 ```
 
-- App logs: `sudo journalctl -u pfcb -f`. Tunnel URL: `sudo journalctl -u pfcb-tunnel | grep trycloudflare`.
-- A quick-tunnel URL changes when the tunnel restarts. For a stable URL, create a named tunnel on a Cloudflare-managed domain and replace the `ExecStart` in `deploy/pfcb-tunnel.service`.
-- Alternative: open TCP 8080 in the instance's security group and set `HOST=0.0.0.0`. Without TLS, browsers treat the page as insecure; the re-hash button still works because `shared/canonical.js` has a pure-JS SHA-256 fallback.
-- AWS: the instance role on this VM has no permissions for Lambda, API Gateway, CloudFront, S3, DynamoDB, EC2 security groups or IAM (all calls return AccessDenied), so an AWS-hosted proxy could not be created from here.
-- Keys: `keys/signer.json` is chmod 600 and gitignored. Rotate the CoinGecko, Helius and LLM keys after the hackathon.
+## Check it
+```bash
+curl -s https://preflight.100-49-174-38.sslip.io/api/health
+```
+Look at `signer_balance_sol`: when it is 0 the signer cannot pay fees and approved verdicts are stored without settlement.
+
+## From scratch on another host
+Node 22.5 or newer, `npm ci`, copy `.env` and `keys/` (see `.env.example`), run `npm start` behind any HTTPS reverse proxy that appends the client address to `X-Forwarded-For` and does not pass client-supplied values through, and set `TRUST_PROXY=1`. Without a proxy leave `TRUST_PROXY` unset.
+
+## Settlement cap defaults
+Devnet: $50,000 per order (the transfer is a demo notional to our own vault, `DEMO_LAMPORTS_PER_USD`=100). Mainnet: $2. Override with `MAX_SETTLEMENT_USD`. `/api/preflight` can settle only with `PFCB_ADMIN_TOKEN`.
