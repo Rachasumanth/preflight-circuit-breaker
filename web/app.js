@@ -53,6 +53,8 @@ function setMode(m) {
       : 'CAPTURED REAL INCIDENT REPLAY: raw CoinGecko + Jupiter payloads recorded from real markets, replayed through the same engine and policy code. Each is labeled with its capture time.';
   const box = $('#scenarios');
   box.replaceChildren();
+  // Replays are fixed demonstrations, so default them to the deterministic planner. Live runs default to the LLM agent.
+  if (state.health?.llm) $('#planner').value = m === 'replay' ? 'scripted' : 'llm';
   const items = m === 'live' ? state.cfg.live : state.cfg.replay;
   if (!items.length) box.append(h('p', { class: 'muted' }, m === 'replay' ? 'No captured incidents are installed yet.' : 'No scenarios.'));
   for (const s of items) {

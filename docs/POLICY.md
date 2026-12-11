@@ -30,7 +30,7 @@ A holder is **excluded** from the concentration count only when it is positively
 |---|---|
 | `pool_address` | The address is a pool that CoinGecko lists for this token (`/tokens/{mint}/pools`). |
 | `amm_key` | The address is an `ammKey` in a live Jupiter route for this token. |
-| `amm_owned` | The account is owned by a known AMM/DEX program (`src/policy/amm-programs.ts`, from Jupiter's `program-id-to-label`). Only that program can create such an account, so it is a pool state account. |
+| `amm_owned` | The account is owned by one of the 106 venue programs in Jupiter's own `program-id-to-label` list (`src/policy/amm-programs.ts`), which includes AMMs, bonding curves and Jupiter Perps (JLP pool custody). Only that program can create such an account, so it is protocol custody. |
 | `amm_authority_pda` | The address equals the PDA derived from a known AMM program id and seed (Raydium AMM v4 `amm authority`, Raydium CPMM `vault_and_lp_mint_auth_seed`). Computed at start-up, not taken from a list. |
 | `issuer_allowlist` | The address is on the sourced allowlist below. |
 | `burn_sink` | The Solana incinerator address. |
@@ -39,7 +39,8 @@ A holder is **excluded** from the concentration count only when it is positively
 
 - Vetoes if the largest counted holder exceeds **35%** of supply or the top 10 exceed **70%**.
 - Fewer than 5 holders returned, or a snapshot older than 1 hour: `REFUSED_UNVERIFIABLE`.
-- Cost of the rule: a legitimate protocol custody account we cannot identify is counted. In the 2026-12-10 live check, JUP's largest holder is such an account at 24.8% (limit 35%), so JUP passes with limited margin. Adding a protocol to the allowlist needs a cited source.
+- Cost of the rule: a legitimate protocol custody account we cannot identify is counted. On 2026-12-11, JUP's two largest holders are system-owned off-curve addresses (24.8% and 24.5%) that we could not identify, so JUP passes with a top-10 of 64.7% against a 70% limit. Adding an address to the allowlist needs a cited source.
+- A live false positive found and fixed on 2026-12-11: Wormhole WETH (`7vfCXTUX...`) was vetoed because 65.5% sat in an account owned by Jupiter Perps (`PERPHjGB...`), the JLP pool custody. The first program list had been filtered by name and kept 44 of Jupiter's 106 venue programs; it now uses all of them, with a regression test.
 - The verdict explanation says how many unidentified holders were counted. Limit: a counted "wallet" can still be an exchange or treasury. The gate does not parse CLMM LP NFT positions.
 
 #### Allowlist (`src/policy/allowlist.ts`)

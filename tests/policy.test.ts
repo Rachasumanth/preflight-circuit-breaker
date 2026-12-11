@@ -30,6 +30,7 @@ describe('identity gate', () => {
 });
 
 import { HOLDER_ALLOWLIST } from '../src/policy/allowlist.js';
+import { AMM_PROGRAMS } from '../src/policy/amm-programs.js';
 
 describe('holders gate', () => {
   const now = Date.now();
@@ -64,6 +65,16 @@ describe('holders gate', () => {
     const g = holdersGate({ ...rows, owners: { [rows.holders[0].address]: 'LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo' } }); // Meteora DLMM
     expect(g.status).toBe('pass');
     expect((g.metrics.excluded as any[])[0].class).toBe('amm_owned');
+  });
+  it('REGRESSION (live WETH, 2026-12-11): an account owned by Jupiter Perps (JLP pool custody) is pooled custody, not a whale', () => {
+    const rows = mk([65.5, 3, 3, 2, 2, 2]);
+    const g = holdersGate({ ...rows, owners: { [rows.holders[0].address]: 'PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu' } });
+    expect(g.status).toBe('pass');
+    expect((g.metrics.excluded as any[])[0].class).toBe('amm_owned');
+  });
+  it('covers every venue program in the Jupiter label list, not a name-filtered subset', () => {
+    expect(Object.keys(AMM_PROGRAMS).length).toBeGreaterThanOrEqual(100);
+    for (const id of ['PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu', 'dbcij3LWUppWqq96dh6gJWwBifmcGfLSB5D4DuSMaqN', '675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8']) expect(AMM_PROGRAMS[id]).toBeTruthy();
   });
   it('excludes the derived Raydium AMM v4 and CPMM authority PDAs', () => {
     expect(AMM_AUTHORITY_PDAS['5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1']).toMatch(/Raydium AMM v4/);
