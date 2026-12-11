@@ -56,6 +56,7 @@ for (const t of targets) {
     title: `${t.symbol}: ${TITLE[scenario]}`,
     captured_at_utc: captured, scenario, mint: t.mint, symbol: t.symbol, rwa_id: t.rwa_id,
     coingecko: rec.coingecko, jupiter: rec.jupiter, jupiter_exit: rec.jupiter_exit, rpc_owners: rec.rpc_owners,
+      rpc_mint: rec.rpc_mint,
     observed_verdict: main, observed_usd: t.sizes[0],
     intent_sizes_usd: [...new Set(sizes)].sort((a, b) => a - b),
   };

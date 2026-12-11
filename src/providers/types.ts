@@ -1,4 +1,4 @@
-import type { ExitQuoteRecord, JupiterQuoteRecord, Mode, RecordedCall } from '../core/types.js';
+import type { ExitQuoteRecord, JupiterQuoteRecord, MintAccountEvidence, Mode, RecordedCall } from '../core/types.js';
 
 /** Everything the engine needs from the outside world. Live and replay both implement it. */
 export interface EvidenceSource {
@@ -12,6 +12,8 @@ export interface EvidenceSource {
   quote(mint: string, usd: number): Promise<JupiterQuoteRecord>;
   /** Jupiter quote selling `rawAmount` of the token back to USDC. Must not throw for "no route"; set `no_route`. */
   exitQuote(mint: string, rawAmount: string, buyUsd: number): Promise<ExitQuoteRecord>;
+  /** Reads the mint account from Solana (getAccountInfo, jsonParsed). Never throws for a bad account; set `parsed` false. */
+  mintAccount(mint: string): Promise<MintAccountEvidence>;
   /** Owner program of each address on Solana mainnet (null = account does not exist, i.e. plain wallet). */
   accountOwners(addresses: string[]): Promise<Record<string, string | null>>;
 }

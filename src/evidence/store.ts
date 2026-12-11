@@ -43,6 +43,9 @@ export interface AutoRunTrade {
   tx_signature: string | null;
   explorer_url: string | null;
   settlement_note: string | null;
+  /** CoinGecko's advertised TVL and 24h volume for the token when it was checked: the cheap signal for "did its data change". */
+  listing_tvl_usd?: number | null;
+  listing_volume_24h_usd?: number | null;
 }
 export interface AutoRunRow {
   id: string;

@@ -20,7 +20,7 @@ curl -s https://preflight.100-49-174-38.sslip.io/api/health
 Look at `signer_balance_sol`: when it is 0 the signer cannot pay fees and approved verdicts are stored without settlement.
 
 ## From scratch on another host
-Node 22.5 or newer, `npm ci`, copy `.env` and `keys/` (see `.env.example`), run `npm start` behind any HTTPS reverse proxy that appends the client address to `X-Forwarded-For` and does not pass client-supplied values through, and set `TRUST_PROXY=1`. Without a proxy leave `TRUST_PROXY` unset.
+Node 22.13 or newer, `npm ci`, copy `.env` and `keys/` (see `.env.example`), run `npm start` behind any HTTPS reverse proxy that appends the client address to `X-Forwarded-For` and does not pass client-supplied values through, and set `TRUST_PROXY=1`. Without a proxy leave `TRUST_PROXY` unset.
 
 ## Settlement cap defaults
 Devnet: $50,000 per order (the transfer is a demo notional to our own vault, `DEMO_LAMPORTS_PER_USD`=100). Mainnet: $2. Override with `MAX_SETTLEMENT_USD`. `/api/preflight` can settle only with `PFCB_ADMIN_TOKEN`.

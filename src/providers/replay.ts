@@ -1,4 +1,4 @@
-import type { ExitQuoteRecord, JupiterQuoteRecord, RecordedCall } from '../core/types.js';
+import type { ExitQuoteRecord, JupiterQuoteRecord, MintAccountEvidence, RecordedCall } from '../core/types.js';
 import { NoRecordedData, type EvidenceSource } from './types.js';
 
 /** On-disk format of a captured real incident (raw, unmodified provider payloads). */
@@ -16,6 +16,8 @@ export interface CapturedSnapshot {
   jupiter: Record<string, JupiterQuoteRecord>;
   /** keyed by the raw token amount sold. Present from policy v1.1 captures. */
   jupiter_exit?: Record<string, ExitQuoteRecord>;
+  /** The mint account as read from chain. Present only in captures made after policy v1.1b. */
+  rpc_mint?: MintAccountEvidence;
   /** address -> owner program (null for none) */
   rpc_owners: Record<string, string | null>;
   /** What the engine returned when the capture was taken, for regression comparison. */
@@ -52,6 +54,10 @@ export class ReplaySource implements EvidenceSource {
     if (!hit) throw new NoRecordedData(`jupiter:${mint}:${usd}`);
     return structuredClone(hit);
   }
+  async mintAccount(mint: string): Promise<MintAccountEvidence> {
+    if (mint !== this.snap.mint || !this.snap.rpc_mint) throw new NoRecordedData(`rpc-mint:${mint}`);
+    return structuredClone(this.snap.rpc_mint);
+  }
   async exitQuote(mint: string, rawAmount: string): Promise<ExitQuoteRecord> {
     if (mint !== this.snap.mint) throw new NoRecordedData(`jupiter-exit:${mint}`);
     const hit = this.snap.jupiter_exit?.[rawAmount];
@@ -75,6 +81,7 @@ export class RecordingSource implements EvidenceSource {
   jupiter: Record<string, JupiterQuoteRecord> = {};
   jupiter_exit: Record<string, ExitQuoteRecord> = {};
   rpc_owners: Record<string, string | null> = {};
+  rpc_mint?: MintAccountEvidence;
   constructor(private inner: EvidenceSource) {}
   async cg(path: string, query?: Record<string, string>) {
     const r = await this.inner.cg(path, query);
@@ -84,6 +91,11 @@ export class RecordingSource implements EvidenceSource {
   async quote(mint: string, usd: number) {
     const r = await this.inner.quote(mint, usd);
     this.jupiter[String(usd)] = r;
+    return r;
+  }
+  async mintAccount(mint: string) {
+    const r = await this.inner.mintAccount(mint);
+    this.rpc_mint = r;
     return r;
   }
   async exitQuote(mint: string, rawAmount: string, buyUsd: number) {

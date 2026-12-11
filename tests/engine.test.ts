@@ -118,4 +118,58 @@ describe('preflight engine (deterministic, fake providers)', () => {
     for (const t of [t1, t2, t3]) expect(hashBundle(t).hash).not.toBe(hash);
     expect(Object.keys(r.bundle).sort()).toEqual(['agent_intent', 'coingecko_payloads', 'final_order_size', 'jupiter_exit_quote', 'jupiter_quotes', 'policy_version', 'solana_rpc', 'timestamp_utc', 'verdict']);
   });
+
+  it('RAY-like: a concentrated, listed, high-rank coin is approved with LISTED_CONCENTRATION; the same wallet on a long-tail token is vetoed', async () => {
+    const whale = Keypair.generate().publicKey.toBase58();
+    const holders = [{ rank: 1, address: whale, label: null, percentage: '50.9' }, ...Array.from({ length: 8 }, (_, i) => ({ rank: i + 2, address: Keypair.generate().publicKey.toBase58(), label: null, percentage: '3' }))];
+    const blue = await preflight(intent(1000), fakeSource({ impact: (u) => u / 100000, holders, market: { rank: 113, volume: 11_290_055 } }));
+    expect(blue.verdict.kind).toBe('APPROVED');
+    expect(blue.verdict.caveats).toContain('LISTED_CONCENTRATION');
+    expect(blue.bundle.coingecko_payloads.coin_market).toBeTruthy(); // stored, so it can be recomputed
+    const longTail = await preflight(intent(1000), fakeSource({ impact: (u) => u / 100000, holders, market: { rank: 1500, volume: 11_290_055 } }));
+    expect(longTail.verdict.kind).toBe('VETO_TOXIC');
+    expect(longTail.verdict.reasons).toContain('TOP_HOLDER_CONCENTRATION');
+    const unlistedNoData = await preflight(intent(1000), fakeSource({ impact: (u) => u / 100000, holders }));
+    expect(unlistedNoData.verdict.kind).toBe('VETO_TOXIC'); // market data unavailable: fails closed
+  });
+  it('the market-data call is made only when a listed coin actually breaches', async () => {
+    const calm = fakeSource({ impact: (u) => u / 100000, market: { rank: 5, volume: 1e9 } });
+    await preflight(intent(1000), calm);
+    expect(calm.calls.some((c) => c.includes('/coins/markets'))).toBe(false);
+  });
+
+  it('reads the mint account from Solana only when CoinGecko did not report an authority, and stores it in the bundle', async () => {
+    const reported = fakeSource({ impact: (u) => u / 100000 }); // CoinGecko says no/no
+    await preflight(intent(100), reported);
+    expect(reported.calls).not.toContain('mintAccount');
+    const gap = fakeSource({ impact: (u) => u / 100000, mintAuthority: null, freezeAuthority: null, coinId: null });
+    const r = await preflight(intent(100), gap);
+    expect(gap.calls).toContain('mintAccount');
+    expect(r.bundle.solana_rpc?.mint_account?.parsed).toBe(true);
+    expect(r.verdict.gates.find((g) => g.gate === 'identity')!.caveats).toContain('AUTHORITY_FROM_CHAIN');
+    const { recomputeIdentityGate } = await import('../src/engine/recompute.js');
+    const again = recomputeIdentityGate(JSON.parse(JSON.stringify(r.bundle)));
+    const stored = r.verdict.gates.find((g) => g.gate === 'identity')!;
+    expect(again.status).toBe(stored.status);
+    expect(again.metrics).toEqual(stored.metrics);
+  });
+  it('an unlisted token whose mint authority is live on chain is VETOED even though CoinGecko said nothing', async () => {
+    const r = await preflight(intent(100), fakeSource({ impact: (u) => u / 100000, mintAuthority: null, freezeAuthority: null, coinId: null, chain: { mintAuthority: 'Dep1oyer11111111111111111111111111111111111' } }));
+    expect(r.verdict.kind).toBe('VETO_TOXIC');
+    expect(r.verdict.reasons).toContain('LIVE_AUTHORITY');
+    expect(r.approved).toBe(false);
+  });
+  it('an unlisted token whose authority cannot be read anywhere FAILS CLOSED', async () => {
+    for (const chain of ['error', 'not-a-mint'] as const) {
+      const r = await preflight(intent(100), fakeSource({ impact: (u) => u / 100000, mintAuthority: null, freezeAuthority: null, coinId: null, chain }));
+      expect(r.verdict.kind, chain).toBe('REFUSED_UNVERIFIABLE');
+      expect(r.verdict.reasons, chain).toContain('AUTHORITY_UNKNOWN');
+      expect(r.approved).toBe(false);
+    }
+  });
+  it('a LISTED token with unknown authority is approved with a caveat (rank-and-file listed assets are not blocked by a data gap)', async () => {
+    const r = await preflight(intent(100), fakeSource({ impact: (u) => u / 100000, mintAuthority: null, freezeAuthority: null, chain: 'error' }));
+    expect(r.verdict.kind).toBe('APPROVED');
+    expect(r.verdict.caveats).toContain('AUTHORITY_UNKNOWN');
+  });
 });

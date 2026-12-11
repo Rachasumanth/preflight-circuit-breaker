@@ -90,8 +90,8 @@
     <section class="card small muted">
       <h3>How the gates map to data</h3>
       <ul>
-        <li><b>Identity</b>: claimed ticker vs CoinGecko token info, ticker collisions with higher-ranked Solana assets, and live mint/freeze authority (a veto for unlisted tokens, a visible note for listed ones such as tokenized stocks).</li>
-        <li><b>Top-holder concentration</b>: CoinGecko <code>top_holders</code>. Only verified pool custody, burn addresses and one sourced issuer wallet are excluded; unidentified program-controlled holders are counted.</li>
+        <li><b>Identity</b>: claimed ticker vs CoinGecko token info, ticker collisions with higher-ranked Solana assets, and live mint/freeze authority (read from the mint account on Solana when CoinGecko is silent; a veto for unlisted tokens, a visible note for listed ones such as tokenized stocks).</li>
+        <li><b>Top-holder concentration</b>: CoinGecko <code>top_holders</code>. Only verified pool custody, burn addresses and one sourced issuer wallet are excluded; unidentified program-controlled holders are counted. On an established, CoinGecko-listed coin (rank 150 or better, $10M daily volume) a concentrated top holder is shown as a note, not a veto.</li>
         <li><b>Liquidity</b>: advertised CoinGecko pool TVL against Jupiter quotes ($10 up to $50k and beyond, bisected) under a 2% impact ceiling. It also checks that the token can be sold back to USDC, that the pool actually trades, and that a $500 round trip loses under 25%.</li>
         <li><b>Cross-venue price</b>: Jupiter price vs CoinGecko global price, or the median of fresh off-Solana venues from <code>/rwas/{id}/tickers</code> for tokenized stocks. When the only reference is the pool Jupiter routes through, the result is shown as WEAK EVIDENCE and cannot veto.</li>
         <li>Policy is rule-based and versioned. The LLM can propose; it cannot override a failed check. Settlement here is a <b>devnet demo transfer</b> (Jupiter has no devnet liquidity); the mainnet Jupiter-swap path is implemented in the signer.</li>

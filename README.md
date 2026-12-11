@@ -15,7 +15,7 @@ The agent never holds the private key and cannot argue past a failed check. The 
 
 ```bash
 git clone https://github.com/Rachasumanth/preflight-circuit-breaker && cd preflight-circuit-breaker
-npm ci && npm start                  # Node 22.5 or newer. Open http://127.0.0.1:8080
+npm ci && npm start                  # Node 22.13 or newer (uses the built-in node:sqlite, missing on 22.12). Open http://127.0.0.1:8080
 ```
 
 Click **[CAPTURED REAL INCIDENT REPLAY]**, pick a scenario, press **Run agent**. Replay runs the real engine on payloads recorded from live markets, so it needs no API keys, no wallet and no network. Live mode, the LLM agent and devnet settlement need keys: see [Run it with live data](#run-it-with-live-data).
@@ -33,8 +33,8 @@ This is a new project, started inside the 1-15 December build window. The first 
 
 ## What it does
 
-1. **Identity gate.** The ticker the agent claims must match CoinGecko's record for that mint, and no higher-ranked Solana asset may own the same ticker. A live **mint or freeze authority** is a veto for tokens CoinGecko does not list. For listed assets (tokenized stocks, bridged and LP tokens) it is shown as a note on the card, because those legitimately keep authorities. CoinGecko's honeypot flag is `"unknown"` for nearly every token, so the card says so instead of passing silently.
-2. **Top-holder concentration gate.** From CoinGecko `top_holders`. Only verified pool custody, burn addresses and one sourced issuer wallet are excluded. Unidentified program-controlled holders are counted.
+1. **Identity gate.** The ticker the agent claims must match CoinGecko's record for that mint, and no higher-ranked Solana asset may own the same ticker. A live **mint or freeze authority** is a veto for tokens CoinGecko does not list; where CoinGecko does not report it, the mint account is read from Solana. For listed assets (tokenized stocks, bridged and LP tokens) it is shown as a note on the card, because those legitimately keep authorities. CoinGecko's honeypot flag is `"unknown"` for nearly every token, so the card says so instead of passing silently.
+2. **Top-holder concentration gate.** From CoinGecko `top_holders`. Only verified pool custody, burn addresses and one sourced issuer wallet are excluded. Unidentified program-controlled holders are counted. A concentrated top holder on an established, CoinGecko-listed coin (rank 150 or better, $10M daily volume, top holder 60% or less) is shown as a note, not a veto, so RAY and USDT pass while TRUMP and long-tail tokens are still blocked.
 3. **Liquidity gate.** Advertised CoinGecko pool TVL is compared with Jupiter quotes under a 2% impact ceiling, and the result is a `safe_max_usd_size` that is a lower bound, bisected to within 2% of the true limit (the card shows how tight it is). It also checks **exit liquidity**: the tokens a $500 buy receives must sell back to USDC with under 25% round-trip loss, and the pool must actually trade (advertised TVL against 24-hour volume). The ghost check stays active when the ladder is capped by quoting at the TVL-implied size.
 4. **Cross-venue price gate.** Jupiter's price against CoinGecko's global price, or for tokenized stocks the median of fresh off-Solana tickers from `/rwas/{id}/tickers`. When the only reference is the pool Jupiter routes through, the result is marked **weak evidence** and cannot veto.
 

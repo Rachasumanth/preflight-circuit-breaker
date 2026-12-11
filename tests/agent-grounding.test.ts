@@ -1,6 +1,6 @@
 // Regression for the review finding: the agent said a trade "was approved and settled" while the run had settled 0.
 import { describe, expect, it } from 'vitest';
-import { claimsSettlement, outcomeForAgent, runAgent, type AgentEvent } from '../src/agent/agent.js';
+import { claimsPurchase, claimsSettlement, outcomeForAgent, runAgent, settledText, type AgentEvent } from '../src/agent/agent.js';
 import type { ChatMessage, Llm, LlmReply } from '../src/agent/llm.js';
 import type { Market } from '../src/agent/market.js';
 import type { SubmitOutcome } from '../src/engine/service.js';
@@ -29,8 +29,15 @@ describe('claimsSettlement (prose detector)', () => {
 });
 
 describe('tool result carries an explicit settlement status', () => {
-  it('SETTLED only when a settlement exists', () => {
-    expect(outcomeForAgent(outcome({ settlement })).settlement_status).toBe('SETTLED on devnet');
+  it('SETTLED only when a settlement exists, and a devnet demo transfer says nothing was bought', () => {
+    const o = outcomeForAgent(outcome({ settlement }));
+    expect(o.settlement_status).toMatch(/^SETTLED as a devnet DEMO TRANSFER/);
+    expect(o.settlement_status).toMatch(/NO tokens were bought/);
+    expect(o.tokens_bought).toBe(false);
+  });
+  it('only a real swap is described as one', () => {
+    expect(settledText({ cluster: 'mainnet', settlement_kind: 'mainnet_jupiter_swap' })).toBe('SETTLED on mainnet as a swap.');
+    expect(outcomeForAgent(outcome({ settlement: { ...(settlement as object), cluster: 'mainnet', settlement_kind: 'mainnet_jupiter_swap' } as never })).tokens_bought).toBe(true);
   });
   it('approved without settlement says NOT SETTLED and why', () => {
     const o = outcomeForAgent(outcome({ settlement_note: 'Signer refused: simulation failed' }));
@@ -89,5 +96,47 @@ describe('agent loop grounding', () => {
     expect(JSON.parse(toolMsg.content!).settlement_status).toBe('NOT SETTLED: Approved, but above the public-arena settlement cap of $1000.');
     expect(seen[0][0].content).not.toMatch(/already settled/i);
     expect(seen[0][0].content).toMatch(/settlement_status/);
+  });
+});
+
+
+describe('REGRESSION (review 2): "Bought $32,105 of WIF" for a devnet demo transfer', () => {
+  it.each([
+    'Bought $32,105 of WIF.',
+    'The agent purchased dogwifhat after the re-plan.',
+    'I bought $12 of BOB and moved on.',
+    'The order was filled and we now hold WIF.',
+  ])('flags purchase language: %s', (t) => expect(claimsPurchase(t)).toBe(true));
+  it.each([
+    'Approved; devnet demo transfer settled (nothing bought).',
+    'No tokens were bought; this is a demo transfer.',
+    'The order was approved and settled as a devnet demo transfer.',
+    'Nothing was purchased.',
+    'The Circuit Breaker vetoed PUNCH.',
+  ])('does not flag honest wording: %s', (t) => expect(claimsPurchase(t)).toBe(false));
+
+  it('the guard now fires even though the run DID settle (the old guard only fired at zero settlements)', async () => {
+    const { events } = await run('The $5 order for AAA was approved and bought on devnet.', outcome({ settlement }));
+    expect(events.at(-1)).toMatchObject({ type: 'done', trades_settled: 1 });
+    const c = corrections(events);
+    expect(c).toHaveLength(1);
+    expect((c[0] as { text: string }).text).toMatch(/demo transfer/);
+    expect((c[0] as { text: string }).text).toMatch(/No tokens were bought/);
+  });
+  it('honest wording about a settled demo transfer gets no correction', async () => {
+    const { events } = await run('Approved; devnet demo transfer settled (nothing bought).', outcome({ settlement }));
+    expect(corrections(events)).toHaveLength(0);
+  });
+  it('purchase language about a REAL swap is not flagged (only demo transfers buy nothing)', async () => {
+    const swap = { ...(settlement as object), cluster: 'mainnet', settlement_kind: 'mainnet_jupiter_swap' } as never;
+    const { events } = await run('I bought $5 of AAA via a Jupiter swap.', outcome({ settlement: swap }));
+    expect(corrections(events)).toHaveLength(0);
+  });
+  it('the prompt no longer says the agent "buys tokens" and tells it settlement buys nothing', async () => {
+    const { seen } = await run('ok', outcome({ settlement }));
+    const system = String(seen[0][0].content);
+    expect(system).not.toMatch(/that buys tokens/);
+    expect(system).toMatch(/demo transfer/);
+    expect(system).toMatch(/nothing bought/);
   });
 });

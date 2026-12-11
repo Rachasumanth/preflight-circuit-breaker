@@ -9,7 +9,7 @@ const ladder = (impactAt: (u: number) => number) => [10, 100, 500, 2000, 10000, 
 describe('identity gate', () => {
   const base = { mint: 'M', claimed_symbol: 'BONK', collision: null };
   it('passes on matching ticker, ignoring $ and case', () => {
-    expect(identityGate({ ...base, info: { symbol: 'Bonk' } }).status).toBe('pass');
+    expect(identityGate({ ...base, info: { symbol: 'Bonk', mint_authority: 'no', freeze_authority: 'no' } }).status).toBe('pass');
     expect(normSym('$WIF')).toBe('wif');
   });
   it('vetoes spoofed ticker', () => {
@@ -127,6 +127,119 @@ const exitOk = (lossPct = 0.5, buyUsd = 500): ExitQuoteRecord => ({ token_amount
 const exitNone = (): ExitQuoteRecord => ({ token_amount_raw: '1', buy_usd: 500, fetched_at: '', quote: null, no_route: true, error: 'jupiter 400: No routes found' });
 const liq = (o: Partial<Parameters<typeof liquidityGate>[0]> & { quotes: any[] }) => liquidityGate({ decimals: 6, order_usd: 500, advertised_tvl_usd: 1e6, volume_24h_usd: 500_000, exit: exitOk(), ...o });
 
+describe('established coins: a concentration breach is a note, not a veto (RAY, USDT) but long-tail tokens keep the veto', () => {
+  const now = Date.now();
+  const w = Array.from({ length: 12 }, () => Keypair.generate().publicKey.toBase58());
+  const mk = (pcts: number[], established?: Parameters<typeof holdersGate>[0]['established']) => ({
+    holders: pcts.map((p, i) => ({ rank: i + 1, address: w[i % w.length], label: null, percentage: String(p) })),
+    last_updated_at: new Date(now - 30_000).toISOString(), now_ms: now, pool_addresses: new Set<string>(), amm_keys: new Set<string>(), owners: {}, established,
+  });
+  const est = (rank: number | null, vol: number | null) => ({ coin_id: 'x', market_cap_rank: rank, volume_24h_usd: vol });
+  // The live numbers from calibration (docs/CALIBRATION.md): RAY rank 113, top1 50.93, top10 82.58, vol $11.3M. USDT rank 3, top1 43.16.
+  const RAY = [50.93, 8, 6, 5, 4, 3, 2.5, 2, 1, 0.6];
+  const USDT = [43.16, 5, 4, 3, 2.5, 1.5, 1, 0.5, 0.3, 0.1];
+
+  it('RAY and USDT: breached, but passes with the LISTED_CONCENTRATION note and the numbers', () => {
+    for (const [pcts, rank, vol] of [[RAY, 113, 11_290_055], [USDT, 3, 41_728_063_619]] as const) {
+      const g = holdersGate(mk([...pcts], est(rank, vol)));
+      expect(g.status).toBe('pass');
+      expect(g.reasons).toEqual([]);
+      expect(g.caveats).toEqual(['LISTED_CONCENTRATION']);
+      expect(g.metrics.concentration_breach).toBe(true);
+      expect(g.metrics.established_softened).toBe(true);
+      expect(g.explanation).toMatch(/Concentrated, but not blocked/);
+      expect(g.explanation).toMatch(/exchange, treasury or reserve/);
+    }
+  });
+  it('without market data the same breach is still a veto (fails closed)', () => {
+    expect(holdersGate(mk([...RAY])).status).toBe('veto');
+    expect(holdersGate(mk([...RAY], null)).status).toBe('veto');
+  });
+  it('the live long-tail and mid-rank breaches keep their veto: TRUMP, BP, CASH, CARDS, jellyjelly, ANSEM, USDA, JLP', () => {
+    const cases: Array<[string, number[], number | null, number | null]> = [
+      ['TRUMP rank 128, $54M volume, top1 68.6', [68.61, 8, 4, 3, 2, 1, 0.5, 0.3, 0.2, 0.1], 128, 54_532_775],
+      ['BP rank 173, top1 75.0', [75, 8, 4, 3, 2, 1.5, 1, 0.8, 0.5, 0.3], 173, 2_281_574],
+      ['CASH rank 180, top1 59.8 (volume under $10M)', [59.8, 8, 4, 3, 2, 1.5, 1, 0.8, 0.5, 0.3], 180, 5_091_140],
+      ['CARDS rank 201', [54.52, 8, 4, 3, 2, 1.5, 1, 0.8, 0.5, 0.3], 201, 2_419_873],
+      ['jellyjelly rank 361, $6.3M volume', [37.36, 20, 10, 5, 3, 2, 1.5, 1, 0.8, 0.5], 361, 6_254_278],
+      ['ANSEM rank 1208', [49.23, 3, 2, 1.5, 1, 0.5, 0.4, 0.3, 0.2, 0.1], 1208, 926_327],
+      ['unlisted (no rank), big volume', [88.89, 8, 1, 0.5, 0.3, 0.2, 0.1, 0.1, 0.1, 0.1], null, 63_235_000],
+    ];
+    for (const [name, pcts, rank, vol] of cases) {
+      const g = holdersGate(mk(pcts, est(rank, vol)));
+      expect(g.status, name).toBe('veto');
+      expect(g.reasons, name).toEqual(['TOP_HOLDER_CONCENTRATION']);
+    }
+  });
+  it('each limit of the exception is enforced at its boundary', () => {
+    const e = policy.holders.established;
+    const ok = (rank: number, vol: number, top1: number, top10: number) => holdersGate(mk([top1, ...Array.from({ length: 9 }, () => (top10 - top1) / 9)], est(rank, vol))).status;
+    expect(ok(e.max_rank, e.min_volume_24h_usd, e.top1_max_pct, e.top10_max_pct)).toBe('pass'); // exactly at every limit
+    expect(ok(e.max_rank + 1, e.min_volume_24h_usd, 50, 85)).toBe('veto');
+    expect(ok(e.max_rank, e.min_volume_24h_usd - 1, 50, 85)).toBe('veto');
+    expect(ok(e.max_rank, e.min_volume_24h_usd, e.top1_max_pct + 0.5, 85)).toBe('veto');
+    expect(ok(e.max_rank, e.min_volume_24h_usd, 50, e.top10_max_pct + 0.5)).toBe('veto');
+  });
+  it('never creates a breach: a spread-out established coin passes without the note', () => {
+    const g = holdersGate(mk([4, 3, 3, 2, 2, 2, 1, 1], est(5, 1e9)));
+    expect(g.status).toBe('pass');
+    expect(g.caveats ?? []).not.toContain('LISTED_CONCENTRATION');
+  });
+  it('a missing rank or volume does not soften', () => {
+    expect(holdersGate(mk([...RAY], est(null, 11_290_055))).status).toBe('veto');
+    expect(holdersGate(mk([...RAY], est(113, null))).status).toBe('veto');
+  });
+});
+
+describe('authority read from Solana when CoinGecko did not report it', () => {
+  const base = { claimed_symbol: 'AAA', mint: 'M', collision: null };
+  const info = (o: Record<string, unknown>) => ({ symbol: 'AAA', coingecko_coin_id: null, is_honeypot: 'no', mint_authority: null, freeze_authority: null, ...o });
+  const chain = (o: Partial<{ parsed: boolean; mint_authority: string | null; freeze_authority: string | null; extensions: string[]; error: string }> = {}) => ({ fetched_at: '', owner: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', parsed: true, mint_authority: null, freeze_authority: null, extensions: [], ...o });
+  it('REGRESSION: CoinGecko null + live mint authority on chain + unlisted -> VETO (it used to pass with a caveat)', () => {
+    const g = identityGate({ ...base, info: info({}), chain: chain({ mint_authority: 'Deployer111111111111111111111111111111111111' }) });
+    expect(g.status).toBe('veto');
+    expect(g.reasons).toEqual(['LIVE_AUTHORITY']);
+    expect(g.explanation).toMatch(/read from the mint account on Solana/);
+    expect(identityGate({ ...base, info: info({}), chain: chain({ freeze_authority: 'F1111111111111111111111111111111111111111' }) }).reasons).toEqual(['LIVE_AUTHORITY']);
+  });
+  it('both revoked on chain: passes, says the answer came from chain, and is no longer "unknown"', () => {
+    const g = identityGate({ ...base, info: info({}), chain: chain() });
+    expect(g.status).toBe('pass');
+    expect(g.caveats).toContain('AUTHORITY_FROM_CHAIN');
+    expect(g.caveats).not.toContain('AUTHORITY_UNKNOWN');
+    expect(g.metrics.authority_source).toBe('solana_rpc');
+    expect(g.metrics.mint_authority_live).toBe(false);
+  });
+  it('unlisted and unknown from BOTH sources fails closed (unverifiable), not a silent pass', () => {
+    for (const c of [null, undefined, chain({ parsed: false, error: 'rpc error: boom' }), chain({ parsed: false, error: 'account is not an SPL mint' })]) {
+      const g = identityGate({ ...base, info: info({}), chain: c as never });
+      expect(g.status).toBe('unverifiable');
+      expect(g.reasons).toEqual(['AUTHORITY_UNKNOWN']);
+    }
+  });
+  it('a wallet, a missing account or an RPC error is never read as "no authority"', () => {
+    expect(identityGate({ ...base, info: info({}), chain: chain({ parsed: false }) }).status).toBe('unverifiable');
+  });
+  it('a LISTED token with unknown authority stays a caveat (not blocked), and a listed token with a live one keeps the issuer note', () => {
+    const unknown = identityGate({ ...base, info: info({ coingecko_coin_id: 'x' }), chain: null });
+    expect(unknown.status).toBe('pass');
+    expect(unknown.caveats).toContain('AUTHORITY_UNKNOWN');
+    const live = identityGate({ ...base, info: info({ coingecko_coin_id: 'x' }), chain: chain({ mint_authority: 'Issuer1111111111111111111111111111111111111' }) });
+    expect(live.status).toBe('pass');
+    expect(live.caveats).toEqual(expect.arrayContaining(['ISSUER_AUTHORITY', 'AUTHORITY_FROM_CHAIN']));
+  });
+  it('CoinGecko stays authoritative where it did report: "no" is not overridden', () => {
+    const g = identityGate({ ...base, info: info({ mint_authority: 'no', freeze_authority: 'no' }), chain: chain({ mint_authority: 'X1111111111111111111111111111111111111111' }) });
+    expect(g.status).toBe('pass');
+    expect(g.caveats).not.toContain('AUTHORITY_FROM_CHAIN');
+  });
+  it('Token-2022 extensions are shown, not scored', () => {
+    const g = identityGate({ ...base, info: info({}), chain: chain({ extensions: ['permanentDelegate', 'transferHook'] }) });
+    expect(g.status).toBe('pass');
+    expect(g.metrics.token_extensions).toEqual(['permanentDelegate', 'transferHook']);
+  });
+});
+
 describe('liquidity gate', () => {
   it('passes when the order is inside the 2% ceiling', () => {
     const g = liq({ quotes: ladder((u) => u / 50000) });
@@ -242,11 +355,12 @@ describe('identity gate: authorities and honeypot honesty', () => {
     expect(g.explanation).toMatch(/mint and freeze authority is live/);
     expect(g.explanation).toMatch(/tokenized stocks/);
   });
-  it('unknown authority (null) is a caveat, never a silent pass', () => {
-    const g = identityGate({ ...base, info: info({ mint_authority: null }) });
-    expect(g.status).toBe('pass');
-    expect(g.caveats).toContain('AUTHORITY_UNKNOWN');
-    expect(g.explanation).not.toMatch(/does not report/); // carried as a caveat, not duplicated in the sentence
+  it('unknown authority (null) is never a silent pass: a caveat for a listed coin, unverifiable for an unlisted one', () => {
+    const listed = identityGate({ ...base, info: info({ mint_authority: null, coingecko_coin_id: 'listed-coin' }) });
+    expect(listed.status).toBe('pass');
+    expect(listed.caveats).toContain('AUTHORITY_UNKNOWN');
+    expect(listed.explanation).not.toMatch(/does not report/); // carried as a caveat, not duplicated in the sentence
+    expect(identityGate({ ...base, info: info({ mint_authority: null }) }).status).toBe('unverifiable');
   });
   it('is_honeypot "unknown" is reported as unknown; "no" is not', () => {
     expect(identityGate({ ...base, info: info({ is_honeypot: 'unknown' }) }).caveats).toContain('HONEYPOT_UNKNOWN');

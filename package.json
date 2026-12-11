@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Deterministic pre-trade circuit breaker and key-holding signing gate for autonomous Solana agents, driven by CoinGecko Analyst data.",
   "engines": {
-    "node": ">=22.5"
+    "node": ">=22.13"
   },
   "scripts": {
     "start": "tsx src/server/main.ts",

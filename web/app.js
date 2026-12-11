@@ -113,6 +113,8 @@ const CAVEAT_LABEL = {
   UNVERIFIABLE_REFERENCE: 'price reference is not independent',
   JUPITER_IMPACT_ABOVE_CEILING: "Jupiter's own impact estimate is above the ceiling",
   EXIT_NOT_RECORDED: 'captured before the exit check existed; no sell quote recorded',
+  LISTED_CONCENTRATION: 'concentrated holders on an established, CoinGecko-listed coin: shown, not blocked',
+  AUTHORITY_FROM_CHAIN: 'mint/freeze authority read from the mint account on Solana (CoinGecko did not report it)',
 };
 function gateRows(gates) {
   return gates.map((g) => {

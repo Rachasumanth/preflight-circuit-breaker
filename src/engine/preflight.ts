@@ -1,4 +1,4 @@
-import type { EvidenceBundle, ExitQuoteRecord, GateResult, JupiterQuoteRecord, RecordedCall, RpcEvidence, TradeIntent, Verdict } from '../core/types.js';
+import type { EvidenceBundle, ExitQuoteRecord, GateResult, JupiterQuoteRecord, MintAccountEvidence, RecordedCall, RpcEvidence, TradeIntent, Verdict } from '../core/types.js';
 import {
   aggregate,
   caveatsOf,
@@ -77,7 +77,16 @@ export async function preflight(intent: TradeIntent, source: EvidenceSource, now
       }
     }
   }
-  let idGate = identityGate({ claimed_symbol: intent.claimed_symbol, mint, info: infoAttr as IdentityInput['info'], collision });
+  // Read the mint account from Solana only for an authority CoinGecko did not report. A failed read leaves the authority unknown.
+  let mintEvidence: MintAccountEvidence | undefined;
+  if (infoAttr && (infoAttr.mint_authority == null || infoAttr.freeze_authority == null)) {
+    try {
+      mintEvidence = await source.mintAccount(mint);
+    } catch (e) {
+      if (!(e instanceof NoRecordedData)) mintEvidence = { fetched_at: new Date().toISOString(), owner: null, parsed: false, mint_authority: null, freeze_authority: null, extensions: [], error: `rpc error: ${(e as Error).message.slice(0, 80)}` };
+    }
+  }
+  let idGate = identityGate({ claimed_symbol: intent.claimed_symbol, mint, info: infoAttr as IdentityInput['info'], chain: mintEvidence ?? null, collision });
   if (collisionError && idGate.status === 'pass') {
     idGate = { ...idGate, status: 'unverifiable', reasons: ['PROVIDER_ERROR'], explanation: `Ticker-collision lookup failed: ${collisionError}` };
   }
@@ -223,14 +232,22 @@ export async function preflight(intent: TradeIntent, source: EvidenceSource, now
     try {
       owners = await source.accountOwners(holderRows.map((h) => h.address));
       rpcEvidence = { fetched_at: new Date().toISOString(), owners };
-      holdersGateResult = holdersGate({
+      const holderInput = {
         holders: holderRows,
         last_updated_at: holdersBody.data?.attributes?.last_updated_at ?? null,
         now_ms: policyNow.getTime(),
         pool_addresses: poolAddresses,
         amm_keys: ammKeys,
         owners,
-      });
+      };
+      holdersGateResult = holdersGate(holderInput);
+      // Only when a CoinGecko-listed coin actually breaches: fetch its market data (one cached call) and judge again. The
+      // payload is stored in the bundle, so the softened result can be recomputed from the bundle alone.
+      if (holdersGateResult.status === 'veto' && infoAttr?.coingecko_coin_id) {
+        const mk = await tryCg(source, cgp, 'coin_market', '/coins/markets', { vs_currency: 'usd', ids: String(infoAttr.coingecko_coin_id) });
+        const row = Array.isArray(mk) ? (mk as unknown as CG[])[0] : null;
+        if (row) holdersGateResult = holdersGate({ ...holderInput, established: { coin_id: String(infoAttr.coingecko_coin_id), market_cap_rank: row.market_cap_rank ?? null, volume_24h_usd: row.total_volume ?? null } });
+      }
     } catch (e) {
       holdersGateResult = { gate: 'holders', status: 'unverifiable', reasons: ['PROVIDER_ERROR'], metrics: {}, explanation: `Holder account classification failed: ${(e as Error).message}` };
     }
@@ -279,7 +296,7 @@ export async function preflight(intent: TradeIntent, source: EvidenceSource, now
     coingecko_payloads: cgp,
     jupiter_quotes: [...quotes].sort((a, b) => a.usd_in - b.usd_in),
     jupiter_exit_quote: exitRecord,
-    solana_rpc: rpcEvidence,
+    solana_rpc: rpcEvidence || mintEvidence ? { fetched_at: rpcEvidence?.fetched_at ?? mintEvidence!.fetched_at, owners: rpcEvidence?.owners ?? {}, ...(mintEvidence ? { mint_account: mintEvidence } : {}) } : undefined,
     agent_intent: intent,
     verdict,
     final_order_size: approved ? intent.usd_size : 0,

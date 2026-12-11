@@ -1,5 +1,5 @@
 import { config, USDC_MINT } from '../core/config.js';
-import type { ExitQuoteRecord, JupiterQuoteRecord, RecordedCall } from '../core/types.js';
+import type { ExitQuoteRecord, JupiterQuoteRecord, MintAccountEvidence, RecordedCall } from '../core/types.js';
 import { RateGate, TtlCache } from './cache.js';
 import type { EvidenceSource } from './types.js';
 
@@ -17,6 +17,7 @@ export function ttlFor(path: string): number {
 const cgCache = new TtlCache<RecordedCall>();
 const jupCache = new TtlCache<JupiterQuoteRecord>();
 const exitCache = new TtlCache<ExitQuoteRecord>();
+const mintCache = new TtlCache<MintAccountEvidence>();
 const rpcCache = new TtlCache<Record<string, string | null>>();
 const cgGate = new RateGate(config.cgRps);
 const jupGate = new RateGate(2);
@@ -93,6 +94,28 @@ export class LiveSource implements EvidenceSource {
         return { ...base, quote: null, no_route: noRoute, error: `jupiter ${status}: ${JSON.stringify(body).slice(0, 200)}` };
       } catch (e) {
         return { ...base, quote: null, no_route: false, error: `jupiter fetch failed: ${(e as Error).message}` };
+      }
+    });
+  }
+
+  async mintAccount(mint: string): Promise<MintAccountEvidence> {
+    return mintCache.get(mint, 300_000, async () => {
+      const fetched_at = new Date().toISOString();
+      try {
+        const { body } = await fetchJson(config.mainnetRpc, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getAccountInfo', params: [mint, { encoding: 'jsonParsed' }] }),
+        });
+        const value = (body as { result?: { value: { owner: string; data?: { parsed?: { type?: string; info?: Record<string, any> } } } | null } }).result?.value;
+        if (value === undefined) return { fetched_at, owner: null, parsed: false, mint_authority: null, freeze_authority: null, extensions: [], error: 'rpc getAccountInfo failed' };
+        if (value === null) return { fetched_at, owner: null, parsed: false, mint_authority: null, freeze_authority: null, extensions: [], error: 'account does not exist' };
+        const parsed = value.data?.parsed;
+        if (parsed?.type !== 'mint') return { fetched_at, owner: value.owner, parsed: false, mint_authority: null, freeze_authority: null, extensions: [], error: 'account is not an SPL mint' };
+        const info = parsed.info ?? {};
+        return { fetched_at, owner: value.owner, parsed: true, mint_authority: info.mintAuthority ?? null, freeze_authority: info.freezeAuthority ?? null, extensions: ((info.extensions as Array<{ extension?: string }>) ?? []).map((e) => String(e.extension)).filter(Boolean) };
+      } catch (e) {
+        return { fetched_at, owner: null, parsed: false, mint_authority: null, freeze_authority: null, extensions: [], error: `rpc error: ${(e as Error).message.slice(0, 80)}` };
       }
     });
   }

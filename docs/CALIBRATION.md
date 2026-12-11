@@ -84,7 +84,7 @@ Raw data: `fixtures/calibration-exit-20261211.json` (regenerate with `npx tsx sc
 | Round-trip loss at $500 for the 64 sellable tokens | min -0.01%, median 2.26%, 90th percentile 8.38%, max 17.25% |
 | TVL / 24h volume, all 67 tokens with volume | median 0.8, 90th percentile 9.2, max 13411 |
 | Highest TVL / volume | USDA 13411x, drooling 8800x, XAUT 7053x, YZY 100x |
-| Live mint or freeze authority | 8 tokens, **all** with a CoinGecko coin listing (TSLAx, NVDAx, AAPLx, WETH, SPCX, ZEC, JLP, SPCXx); 0 of the 15 unlisted tokens had one |
+| Live mint or freeze authority, as CoinGecko reports it | 8 tokens, **all** with a CoinGecko coin listing (TSLAx, NVDAx, AAPLx, WETH, SPCX, ZEC, JLP, SPCXx). Of the 15 unlisted tokens, 9 report `no`/`no` and **6 report `null`** (XAUT, drooling, MOONCAT, SC, SHRINCS, PUMPCHAN), so the honest statement is "0 of the 9 known" |
 | CoinGecko `is_honeypot` values seen | unknown |
 
 Thresholds chosen from this data:
@@ -98,3 +98,24 @@ Thresholds chosen from this data:
 | Jupiter `priceImpactPct` | recorded, never a gate | It is exactly `1.0` on every unsellable pool (a sentinel), and where real it is about 3x our own measured impact. |
 
 Limits: one snapshot, 67 tokens. The 25% round-trip limit is a policy choice with a 7.7-point margin over the worst sellable token (17.3%). A token with a higher legitimate round-trip cost would be vetoed.
+
+
+### Authority read from Solana for the tokens CoinGecko left null (2026-12-11)
+CoinGecko returned `null` mint/freeze authority for 14 of the 67 tokens (6 unlisted, 8 listed). Reading each mint account with `getMultipleAccounts` (jsonParsed) gave an answer for all 14: **11 have both authorities revoked and 3 have live ones** (SPYx, CASH and BP, all CoinGecko-listed). None of the 6 unlisted tokens had a live authority, so in this sample the earlier fail-open did not let a risky unlisted token through, but it left 3 live authorities unreported. Policy now reads the chain whenever CoinGecko does not report an authority, and for an unlisted token that neither source can answer it refuses (`REFUSED_UNVERIFIABLE`, `AUTHORITY_UNKNOWN`) instead of passing with a caveat. Limit: one snapshot of 14 tokens.
+
+## Holder concentration on listed coins (2026-12-11)
+Raw data: `.data/calibration-listed.json` summarised below (77 tokens, 62 CoinGecko-listed, 54 with a market-cap rank). The v1.0 holder rule vetoed 12 tokens. Two of them are blue chips a judge would try first: **USDT** (rank 3, top holder 43.2%) and **RAY** (rank 113, top holder 50.9%, one unlabelled system wallet). A plain "rank at most 300" exception would also have softened real concentration risks that happen to rank well:
+
+| Token | Rank | 24h volume | Top holder | Top 10 | Verdict under the exception |
+|---|---|---|---|---|---|
+| USDT | 3 | $41.7B | 43.2% | 61.1% | **softened** (note) |
+| RAY | 113 | $11.3M | 50.9% | 82.6% | **softened** (note) |
+| TRUMP | 128 | $54.5M | 68.6% | 87.6% | veto (top holder over 60%) |
+| BP | 173 | $2.3M | 75.0% | 96.2% | veto |
+| CASH | 180 | $5.1M | 59.8% | 78.7% | veto (volume under $10M) |
+| CARDS | 201 | $2.4M | 54.5% | 72.4% | veto |
+| YZY | 244 | $0.2M | 27.0% | 85.0% | veto |
+| jellyjelly | 361 | $6.3M | 37.4% | 81.7% | veto |
+| ANSEM, CoT, USDA, JLP | 1208 and beyond or unlisted | small | 8.8% to 88.9% | 58% to 99.7% | veto |
+
+The exception that separates RAY and USDT from the other ten: **CoinGecko-listed, market-cap rank at most 150, 24-hour volume at least $10M, top holder at most 60%, top 10 at most 90%.** The rule is fitted to 12 data points: RAY (50.9%) and the nearest veto, TRUMP (68.6%), sit about 9 points either side of the 60% cap. A concentrated blue chip that is a real risk with a lower top-holder share than that would be softened, and a legitimate token that fails one of the four limits is still vetoed. The softened result stays visible as `LISTED_CONCENTRATION` with its numbers.

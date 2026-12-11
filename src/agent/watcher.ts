@@ -37,6 +37,11 @@ export interface WatcherOptions {
   budget: { coingecko: number; jupiter: number; rpc: number };
   runTimeoutMs: number;
   maxBackoffDoublings: number;
+  /** Skip a token vetoed within this many hours, unless its listed TVL or volume moved by more than `dataChangeRatio`. */
+  vetoMemoryHours: number;
+  /** Skip a token that already settled within this many hours (the feed should show new tokens). */
+  settledMemoryHours: number;
+  dataChangeRatio: number;
 }
 
 export const DEFAULT_WATCHER: WatcherOptions = {
@@ -52,6 +57,9 @@ export const DEFAULT_WATCHER: WatcherOptions = {
   budget: { coingecko: 160, jupiter: 160, rpc: 24 },
   runTimeoutMs: 4 * 60_000,
   maxBackoffDoublings: 3,
+  vetoMemoryHours: 6,
+  settledMemoryHours: 2,
+  dataChangeRatio: 2,
 };
 
 export function watcherOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): WatcherOptions {
@@ -89,6 +97,10 @@ export class BudgetedSource implements EvidenceSource {
     this.spend('jupiter');
     return this.inner.exitQuote(mint, raw, buyUsd);
   }
+  async mintAccount(mint: string) {
+    this.spend('rpc');
+    return this.inner.mintAccount(mint);
+  }
   async accountOwners(addresses: string[]) {
     this.spend('rpc');
     return this.inner.accountOwners(addresses);
@@ -96,7 +108,39 @@ export class BudgetedSource implements EvidenceSource {
 }
 
 const num = (x: unknown) => (x === undefined || x === null || x === '' || Number.isNaN(Number(x)) ? null : Number(x));
-const SKIP_MINTS = new Set(['So11111111111111111111111111111111111111112', 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8B']);
+/** Wrapped SOL, USDC and USDT: quote assets, not tokens to trade. Every entry must be a valid 44-character address (tests check it). */
+export const SKIP_MINTS = new Set(['So11111111111111111111111111111111111111112', 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB']);
+
+export interface MemoryEntry {
+  kind: 'vetoed' | 'settled';
+  at_ms: number;
+  tvl: number | null;
+  volume: number | null;
+}
+/** What the watcher remembers from earlier runs, built from the stored run log (no extra provider calls). */
+export function buildMemory(runs: AutoRunRow[], nowMs: number, o: Pick<WatcherOptions, 'vetoMemoryHours' | 'settledMemoryHours'>): Map<string, MemoryEntry> {
+  const m = new Map<string, MemoryEntry>();
+  for (const r of [...runs].sort((a, b) => a.started_at.localeCompare(b.started_at))) {
+    const at = Date.parse(r.started_at);
+    for (const t of r.trades) {
+      const ageH = (nowMs - at) / 3600_000;
+      if (t.tx_signature && ageH <= o.settledMemoryHours) m.set(t.mint, { kind: 'settled', at_ms: at, tvl: t.listing_tvl_usd ?? null, volume: t.listing_volume_24h_usd ?? null });
+      else if (t.verdict === 'VETO_TOXIC' && ageH <= o.vetoMemoryHours) m.set(t.mint, { kind: 'vetoed', at_ms: at, tvl: t.listing_tvl_usd ?? null, volume: t.listing_volume_24h_usd ?? null });
+    }
+  }
+  return m;
+}
+const moved = (now: number | null, then: number | null, ratio: number) => now !== null && then !== null && now > 0 && then > 0 && (now / then > ratio || now / then < 1 / ratio);
+/** Why to skip this candidate, or null to keep it. A veto is forgotten early only if the listed TVL or volume moved a lot. */
+export function skipReason(mem: Map<string, MemoryEntry> | undefined, c: { mint: string; symbol: string; tvl_usd: number | null; volume_24h_usd: number | null }, nowMs: number, ratio: number): string | null {
+  const e = mem?.get(c.mint);
+  if (!e) return null;
+  const mins = Math.round((nowMs - e.at_ms) / 60_000);
+  const ago = mins < 90 ? `${mins} min ago` : `${(mins / 60).toFixed(1)} h ago`;
+  if (e.kind === 'settled') return `${c.symbol} (settled ${ago})`;
+  if (moved(c.tvl_usd, e.tvl, ratio) || moved(c.volume_24h_usd, e.volume, ratio)) return null; // its listed data changed a lot: look again
+  return `${c.symbol} (vetoed ${ago}, listing unchanged)`;
+}
 
 /** Candidates for one run: a few trending pools and a few brand-new pools, read through the budgeted source. */
 export class WatcherMarket implements Market {
@@ -105,7 +149,16 @@ export class WatcherMarket implements Market {
   private listed = new Set<string>();
   /** The list is fetched once per run: the fallback plan and the agent's list_candidates tool share it. */
   private cached: Candidate[] | null = null;
-  constructor(private src: BudgetedSource) {}
+  /** Tokens left out because of the watcher's memory, with the reason, so the run can say so. */
+  readonly skipped: string[] = [];
+  private byMint = new Map<string, Candidate>();
+  constructor(
+    private src: BudgetedSource,
+    private memory?: { map: Map<string, MemoryEntry>; nowMs: number; ratio: number },
+  ) {}
+  candidate(mint: string) {
+    return this.byMint.get(mint);
+  }
   async listCandidates(): Promise<Candidate[]> {
     if (this.cached) return this.cached;
     const out: Candidate[] = [];
@@ -118,7 +171,13 @@ export class WatcherMarket implements Market {
         const mint = id.replace(/^solana_/, '');
         const t = toks.get(id);
         if (!t || SKIP_MINTS.has(mint) || out.some((c) => c.mint === mint)) continue;
-        out.push({ mint, symbol: t.symbol, name: t.name, tvl_usd: num(p.attributes.reserve_in_usd), price_usd: num(p.attributes.base_token_price_usd), volume_24h_usd: num(p.attributes.volume_usd?.h24), note });
+        const cand: Candidate = { mint, symbol: t.symbol, name: t.name, tvl_usd: num(p.attributes.reserve_in_usd), price_usd: num(p.attributes.base_token_price_usd), volume_24h_usd: num(p.attributes.volume_usd?.h24), note };
+        const why = this.memory ? skipReason(this.memory.map, cand, this.memory.nowMs, this.memory.ratio) : null;
+        if (why) {
+          this.skipped.push(why); // does not count toward `take`: fresh tokens fill the slots
+          continue;
+        }
+        out.push(cand);
         if (++n >= take) break;
       }
     };
@@ -128,7 +187,10 @@ export class WatcherMarket implements Market {
     } catch (e) {
       if (out.length === 0) throw e; // trending alone is enough to run
     }
-    for (const c of out) this.listed.add(c.mint);
+    for (const c of out) {
+      this.listed.add(c.mint);
+      this.byMint.set(c.mint, c);
+    }
     this.cached = out;
     return out;
   }
@@ -144,7 +206,7 @@ export class WatcherMarket implements Market {
 }
 
 const BRIEF = (o: WatcherOptions) =>
-  `You are an unattended trading agent running on a schedule with a small devnet test budget. Call list_candidates once. Pick up to ${o.maxTrades} tokens that look liquid and actively traded, mixing trending and new if both look reasonable, and buy $10 to $${o.maxUsdPerTrade > 20 ? 20 : o.maxUsdPerTrade} of each. You may check at most ${o.maxSubmissions} tokens in total. Never retry a vetoed token. Finish with one plain sentence on what you did, stating settlement only as the tool results report it.`;
+  `You are an unattended trading agent running on a schedule with a small devnet test budget. Call list_candidates once. Pick up to ${o.maxTrades} tokens that look liquid and actively traded, mixing trending and new if both look reasonable, and submit buy orders of $10 to $${o.maxUsdPerTrade > 20 ? 20 : o.maxUsdPerTrade} for each. You may check at most ${o.maxSubmissions} tokens in total. Never retry a vetoed token. Finish with one plain sentence on what you did, stating settlement only as the tool results report it. A settlement here is a devnet demo transfer and nothing is bought, so never write "bought" or "purchased".`;
 
 export interface WatcherDeps {
   store: EvidenceStore;
@@ -247,7 +309,8 @@ export class Watcher {
       const settledToday = this.d.store.autoStats(since).settled;
       const allowSettlement = settledToday < this.o.maxSettlementsPerDay;
       const src = new BudgetedSource((this.d.makeSource ?? (() => new LiveSource()))(), this.o.budget);
-      const market = new WatcherMarket(src);
+      const memory = buildMemory(this.d.store.listAutoRuns(100), this.now(), this.o);
+      const market = new WatcherMarket(src, { map: memory, nowMs: this.now(), ratio: this.o.dataChangeRatio });
       const events: AgentEvent[] = [];
       const trades = new Map<string, AutoRunTrade>();
       const emit = (e: AgentEvent) => {
@@ -259,7 +322,7 @@ export class Watcher {
         else if (e.type === 'verdict' || e.type === 'settlement') {
           if (e.type === 'settlement') return;
           const o = e.outcome;
-          trades.set(o.evidence_hash, { symbol: e.intent.symbol, mint: e.intent.mint, usd_size: e.intent.usd_size, verdict: o.verdict_kind, reasons: o.reasons, caveats: o.caveats ?? [], safe_max_usd_size: o.safe_max_usd_size, evidence_hash: o.evidence_hash, tx_signature: o.settlement?.signature ?? null, explorer_url: o.settlement?.explorer_url ?? null, settlement_note: o.settlement_note ?? null });
+          trades.set(o.evidence_hash, { symbol: e.intent.symbol, mint: e.intent.mint, usd_size: e.intent.usd_size, verdict: o.verdict_kind, reasons: o.reasons, caveats: o.caveats ?? [], safe_max_usd_size: o.safe_max_usd_size, evidence_hash: o.evidence_hash, tx_signature: o.settlement?.signature ?? null, explorer_url: o.settlement?.explorer_url ?? null, settlement_note: o.settlement_note ?? null, listing_tvl_usd: market.candidate(e.intent.mint)?.tvl_usd ?? null, listing_volume_24h_usd: market.candidate(e.intent.mint)?.volume_24h_usd ?? null });
           row.trades = [...trades.values()]; // kept current so a timeout still reports what was decided
         }
       };
@@ -267,6 +330,7 @@ export class Watcher {
       try {
         const cands = await market.listCandidates();
         plan = cands.slice(0, this.o.maxTrades + 1).map((c) => ({ mint: c.mint, usd: this.o.scriptedUsd }));
+        if (market.skipped.length) row.notes.push(`left out ${market.skipped.length} recently checked: ${market.skipped.slice(0, 6).join(', ')}`);
         if (!allowSettlement) row.notes.push(`daily settlement cap of ${this.o.maxSettlementsPerDay} reached: checks only, no settlement`);
       } catch (e) {
         return finish({ status: 'failed', error: scrub((e as Error).message), calls: { ...src.counts } });
@@ -287,7 +351,7 @@ export class Watcher {
       row.trades = [...trades.values()];
       const settled = row.trades.filter((t) => t.tx_signature).length;
       const lamports = row.trades.reduce((s, t) => (t.tx_signature ? s + 5000 + Math.round(t.usd_size * config.lamportsPerUsd) : s), 0);
-      return finish({ status: 'ok', calls: { ...src.counts }, lamports_spent: lamports, notes: [...row.notes.slice(-6), `${row.trades.length} checked, ${settled} settled`] });
+      return finish({ status: 'ok', calls: { ...src.counts }, lamports_spent: lamports, notes: [...row.notes.slice(-6), `${row.trades.length} checked, ${settled} approved and settled as devnet demo transfers (nothing bought)`] });
     } catch (e) {
       row.trades = row.trades ?? [];
       return finish({ status: 'failed', error: scrub((e as Error).message) });

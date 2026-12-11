@@ -37,6 +37,7 @@ for (const u of targets) {
     jupiter: rec.jupiter,
       jupiter_exit: rec.jupiter_exit,
     rpc_owners: rec.rpc_owners,
+      rpc_mint: rec.rpc_mint,
     observed_verdict: verdicts[OBSERVED],
     observed_usd: OBSERVED,
     intent_sizes_usd: SIZES,

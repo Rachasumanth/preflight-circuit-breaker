@@ -138,6 +138,13 @@ export function compactHistory(messages: ChatMessage[], keepTurns = KEEP_FULL_TU
   return messages.map((m, i) => (i < cutoff && m.role === 'tool' ? { ...m, content: summarizeToolResult(names.get(m.tool_call_id ?? '') ?? 'tool', m.content ?? '') } : m));
 }
 
+/** Exact words for a settlement. A devnet demo transfer buys nothing, and the agent is told so in the same breath. */
+export function settledText(st: { cluster: string; settlement_kind: string }): string {
+  return st.settlement_kind === 'devnet_demo_transfer'
+    ? `SETTLED as a ${st.cluster} DEMO TRANSFER carrying the evidence hash. NO tokens were bought: say "approved, and a devnet demo transfer settled (nothing bought)", never "bought" or "purchased".`
+    : `SETTLED on ${st.cluster} as a swap.`;
+}
+
 /** Compact view of an outcome for the agent: reasons and numbers, never raw payloads. */
 export function outcomeForAgent(o: SubmitOutcome) {
   return {
@@ -149,12 +156,21 @@ export function outcomeForAgent(o: SubmitOutcome) {
     settled: o.settlement ? { signature: o.settlement.signature, cluster: o.settlement.cluster } : null,
     note: o.settlement_note ?? null,
     // Spelled out so the model never has to infer it. Only APPROVED verdicts can settle.
-    settlement_status: o.verdict_kind !== 'APPROVED' ? 'NOT APPLICABLE (not approved)' : o.settlement ? `SETTLED on ${o.settlement.cluster}` : `NOT SETTLED: ${o.settlement_note ?? 'no settlement was made'}`,
+    settlement_status: o.verdict_kind !== 'APPROVED' ? 'NOT APPLICABLE (not approved)' : o.settlement ? settledText(o.settlement) : `NOT SETTLED: ${o.settlement_note ?? 'no settlement was made'}`,
+    // A devnet settlement moves a few lamports to a vault. No token is bought or sold, so the model must not say it was.
+    tokens_bought: o.settlement?.settlement_kind === 'mainnet_jupiter_swap',
   };
 }
 
 const NEGATED = /\b(not|never|no|n't|without|unsettled|skipped|did not|didn't|was not|wasn't|isn't|hasn't|failed|unable)\b[^.]{0,40}\b(settl\w*|execut\w*|complete\w*|bought|purchas\w*)\b|\b(settl\w*|execut\w*)\b[^.]{0,30}\b(skipped|failed|disabled|not)\b/i;
 const CLAIM = /\b(settled|settlement (?:completed|succeeded|confirmed|went through)|was executed|were executed|executed on|bought|purchased|trade (?:completed|went through)|on[- ]chain)\b/i;
+const PURCHASE = /\b(bought|purchased|buys?|acquired|acquisition of|picked up|swapped (?:\$|usdc)|filled)\b/i;
+const NEGATED_PURCHASE = /\b(not|never|no|n't|without|nothing|instead of)\b[^.]{0,40}\b(bought|purchas\w*|buy\w*|acquir\w*)\b|\b(bought|purchas\w*)\b[^.]{0,20}\b(nothing|no tokens?)\b/i;
+/** True if free text says tokens were bought or purchased. Used only when the settlement was a demo transfer, where nothing is. */
+export function claimsPurchase(text: string): boolean {
+  return text.split(/(?<=[.!?])\s+/).some((sentence) => PURCHASE.test(sentence) && !NEGATED_PURCHASE.test(sentence));
+}
+
 /** True if free text asserts that a trade settled or executed. Negated phrasing ("not settled") does not count. */
 export function claimsSettlement(text: string): boolean {
   return text.split(/(?<=[.!?])\s+/).some((sentence) => CLAIM.test(sentence) && !NEGATED.test(sentence));
@@ -163,6 +179,8 @@ export function claimsSettlement(text: string): boolean {
 class Runner {
   run: AgentRun = { settled: 0, approved: 0, vetoed: 0, refused: 0 };
   private submissions = 0;
+  /** Settlements in this run that were devnet demo transfers (nothing bought). */
+  private demoTransfers = 0;
   private candidates: Candidate[] = [];
   private oversize = new Map<string, { usd: number; safe: number }>();
   constructor(private d: AgentDeps) {}
@@ -174,6 +192,9 @@ class Runner {
   guard(text: string) {
     if (this.run.settled === 0 && claimsSettlement(text)) {
       this.d.emit({ type: 'note', text: `Correction added by the Circuit Breaker, not by the model: this run has ${this.run.approved} approved and 0 settled trades. The agent's claim above about settlement is not supported by the tool results.` });
+    } else if (this.demoTransfers > 0 && claimsPurchase(text)) {
+      // Settlement here moves a few lamports to a vault. No token is bought, whatever the model's sentence says.
+      this.d.emit({ type: 'note', text: `Correction added by the Circuit Breaker, not by the model: the settlement in this run is a devnet demo transfer carrying the evidence hash. No tokens were bought or sold.` });
     }
   }
 
@@ -243,6 +264,7 @@ class Runner {
       if (outcome.settlement) {
         this.run.settled++;
         const s = outcome.settlement;
+        if (s.settlement_kind === 'devnet_demo_transfer') this.demoTransfers++;
         emit({ type: 'settlement', symbol, usd, signature: s.signature, explorer_url: s.explorer_url, evidence_hash: s.evidence_hash, cluster: s.cluster, kind: s.settlement_kind });
       }
     } else if (outcome.verdict_kind === 'VETO_TOXIC') {
@@ -256,11 +278,11 @@ class Runner {
   }
 }
 
-const SYSTEM = `You are an autonomous Solana trading agent that buys tokens with USDC.
+const SYSTEM = `You are an autonomous Solana trading agent that sends USDC buy orders through a safety gate. Settlement here is a devnet demo transfer that carries the evidence hash: no token is actually bought.
 Every order goes through a deterministic Circuit Breaker (live CoinGecko and Jupiter data) that holds the signing key. You cannot override it.
 Flow: list_candidates (search_token if needed), then submit_trade_intent.
 Verdicts:
-- APPROVED: the order passed every check. Whether it SETTLED on-chain is a separate fact: read settled and settlement_status in the tool result. Say a trade settled only if settlement_status starts with SETTLED. Otherwise say it was approved but not settled, and give the note. Then move on.
+- APPROVED: the order passed every check. Whether it SETTLED on-chain is a separate fact: read settled and settlement_status in the tool result. Say a trade settled only if settlement_status starts with SETTLED. Otherwise say it was approved but not settled, and give the note. If it settled, say "approved; devnet demo transfer settled (nothing bought)" and never "bought" or "purchased". Then move on.
 - REFUSED_OVERSIZE: re-submit the same token ONCE at safe_max_usd_size or smaller.
 - VETO_TOXIC or REFUSED_UNVERIFIABLE: unsafe or unverifiable. Never retry it. Say in one sentence why you abort, then pick another token or finish.
 Use exact symbols and mints from tool output; never invent mints. One or two short sentences of commentary per step. Call finish when done.`;

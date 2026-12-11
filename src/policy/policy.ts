@@ -1,6 +1,6 @@
 /** Policy v1. Pure, deterministic functions. No I/O, no clocks, no randomness, no LLM. */
 import { PublicKey } from '@solana/web3.js';
-import type { ExitQuoteRecord, GateResult, JupiterQuoteRecord, ReasonCode } from '../core/types.js';
+import type { ExitQuoteRecord, GateResult, JupiterQuoteRecord, MintAccountEvidence, ReasonCode } from '../core/types.js';
 import { AMM_PROGRAMS } from './amm-programs.js';
 import { BURN_SINKS, HOLDER_ALLOWLIST } from './allowlist.js';
 
@@ -19,7 +19,18 @@ export const policy = {
   exit: { probe_usd: 500, max_roundtrip_loss_pct: 25 },
   /** Advertised TVL with almost no trading is not live liquidity. Calibration: 3 pools sit at 7,000x to 13,000x TVL/24h volume, the next highest is 100x. */
   dormant: { min_tvl_usd: 100_000, max_tvl_to_volume: 500 },
-  holders: { top1_max_pct: 35, top10_max_pct: 70, max_age_s: 3600, min_holders: 5 },
+  holders: {
+    top1_max_pct: 35,
+    top10_max_pct: 70,
+    max_age_s: 3600,
+    min_holders: 5,
+    /**
+     * A breach on an established coin is shown as a note, not a veto. Chosen from 12 live breaches (docs/CALIBRATION.md): rank
+     * alone would also soften TRUMP, BP, CASH, CARDS and YZY, which are real concentration risks. These four limits separate
+     * RAY (rank 113, top holder 50.9%) and USDT (rank 3, 43.2%) from the nearest veto, TRUMP (rank 128, 68.6%).
+     */
+    established: { max_rank: 150, min_volume_24h_usd: 10_000_000, top1_max_pct: 60, top10_max_pct: 90 },
+  },
   ghost: { max_ratio: 5, cpmm_depth_factor: 0.0102, min_tvl_usd: 20000 },
   price: { token_max_dev_pct: 5, rwa_max_dev_pct: 3, rwa_min_venues: 3, ref_max_age_s: 900 },
   excluded_venue_regex: 'raydium|orca|meteora|whirlpool|lifinity|phoenix|jupiter|solana|pump',
@@ -37,6 +48,8 @@ export interface IdentityInput {
   claimed_symbol: string;
   mint: string;
   info: { symbol?: string; name?: string; coingecko_coin_id?: string | null; is_honeypot?: unknown; mint_authority?: unknown; freeze_authority?: unknown } | null;
+  /** The mint account read from Solana. Used only for an authority that CoinGecko did not report. */
+  chain?: MintAccountEvidence | null;
   /** Highest-ranked CoinGecko coin with the same ticker, if any. */
   collision: { id: string; market_cap_rank: number | null; solana_contract: string | null } | null;
 }
@@ -60,30 +73,53 @@ export function identityGate(i: IdentityInput): GateResult {
   // supply or freeze holders. Established assets keep them legitimately (tokenized stocks, bridged and LP tokens), so a
   // CoinGecko listing downgrades the finding to a caveat; an unlisted token with a live authority is vetoed.
   const yes = (v: unknown) => v === 'yes' || v === true;
-  const liveAuth = yes(i.info.mint_authority) || yes(i.info.freeze_authority);
+  const no = (v: unknown) => v === 'no' || v === false;
+  // CoinGecko reports "yes", "no" or null (null = not reported, 6 of the 15 unlisted tokens in calibration). Where it did not
+  // report, the mint account on Solana is the source of truth, but only if it really parsed as an SPL mint: a wallet, a missing
+  // account or an RPC error is "unknown", never "no authority".
+  const chain = i.chain && i.chain.parsed ? i.chain : null;
+  const resolve = (cg: unknown, onChain: string | null | undefined): { live: boolean | null; from: 'coingecko' | 'chain' | null } => {
+    if (yes(cg)) return { live: true, from: 'coingecko' };
+    if (no(cg)) return { live: false, from: 'coingecko' };
+    if (chain) return { live: onChain != null, from: 'chain' };
+    return { live: null, from: null };
+  };
+  const mintA = resolve(i.info.mint_authority, chain?.mint_authority);
+  const freezeA = resolve(i.info.freeze_authority, chain?.freeze_authority);
+  const liveAuth = mintA.live === true || freezeA.live === true;
   const listed = !!i.info.coingecko_coin_id;
   const caveats: ReasonCode[] = [];
   const notes: string[] = [];
   if (liveAuth && !listed) reasons.push('LIVE_AUTHORITY');
   else if (liveAuth) {
     caveats.push('ISSUER_AUTHORITY');
-    const which = [yes(i.info.mint_authority) ? 'mint' : '', yes(i.info.freeze_authority) ? 'freeze' : ''].filter(Boolean).join(' and ');
-    notes.push(`The ${which} authority is live. The issuer can ${yes(i.info.mint_authority) ? 'create more supply' : 'freeze accounts'}; this is normal for tokenized stocks, bridged and LP tokens, and CoinGecko lists this asset (${i.info.coingecko_coin_id}).`);
+    const which = [mintA.live ? 'mint' : '', freezeA.live ? 'freeze' : ''].filter(Boolean).join(' and ');
+    notes.push(`The ${which} authority is live. The issuer can ${mintA.live ? 'create more supply' : 'freeze accounts'}; this is normal for tokenized stocks, bridged and LP tokens, and CoinGecko lists this asset (${i.info.coingecko_coin_id}).`);
   }
   // Unknowns are carried as caveats (and rendered as short notes by the UI); they are not repeated in the sentence.
-  if (i.info.mint_authority == null || i.info.freeze_authority == null) caveats.push('AUTHORITY_UNKNOWN');
+  if (mintA.live === null || freezeA.live === null) caveats.push('AUTHORITY_UNKNOWN');
+  if (mintA.from === 'chain' || freezeA.from === 'chain') caveats.push('AUTHORITY_FROM_CHAIN');
   if (i.info.is_honeypot !== false && i.info.is_honeypot !== 'no' && !reasons.includes('HONEYPOT_FLAG')) caveats.push('HONEYPOT_UNKNOWN');
+  metrics.mint_authority_live = mintA.live;
+  metrics.freeze_authority_live = freezeA.live;
+  metrics.authority_source = mintA.from === 'chain' || freezeA.from === 'chain' ? 'solana_rpc' : mintA.from === 'coingecko' || freezeA.from === 'coingecko' ? 'coingecko' : 'unknown';
+  if (chain) metrics.token_extensions = chain.extensions;
   metrics.mint_authority = (i.info.mint_authority as string | null) ?? null;
   metrics.freeze_authority = (i.info.freeze_authority as string | null) ?? null;
   metrics.coingecko_listed = listed;
   metrics.is_honeypot = (i.info.is_honeypot as string | boolean | null) ?? null;
   const c = i.collision;
   if (c && c.id !== i.info.coingecko_coin_id && c.solana_contract && c.solana_contract !== i.mint) reasons.push('SYMBOL_COLLISION');
+  // Fail closed: for a token CoinGecko does not list, an authority that neither CoinGecko nor the mint account on Solana could
+  // confirm is not safe to approve silently (the listing names "mint authority still live" as a core risk).
+  if (!reasons.length && !listed && (mintA.live === null || freezeA.live === null)) {
+    return { gate: 'identity', status: 'unverifiable', reasons: ['AUTHORITY_UNKNOWN'], metrics, caveats, explanation: `Mint/freeze authority could not be determined: CoinGecko did not report it${i.chain ? ` and the mint account could not be read from Solana (${i.chain.error ?? 'not parsed as a mint'})` : ' and the mint account was not read'}, and CoinGecko has no listing for this token.` };
+  }
   if (reasons.length) {
     const why = reasons.includes('SPOOFED_TICKER')
       ? `CoinGecko lists this mint as "${i.info.symbol}", not "${i.claimed_symbol}".`
       : reasons.includes('LIVE_AUTHORITY')
-        ? `The ${yes(i.info.mint_authority) ? 'mint' : 'freeze'} authority is still live and CoinGecko has no listing for this token: the deployer can create more supply or freeze your tokens.`
+        ? `The ${mintA.live ? 'mint' : 'freeze'} authority is still live${mintA.from === 'chain' || freezeA.from === 'chain' ? ' (read from the mint account on Solana)' : ''} and CoinGecko has no listing for this token: the deployer can create more supply or freeze your tokens.`
         : reasons.includes('SYMBOL_COLLISION')
         ? `The ticker ${i.claimed_symbol} belongs to a different, higher-ranked Solana asset (${c!.id}, contract ${c!.solana_contract}). This mint is an impostor.`
         : 'CoinGecko flags this token as a honeypot.';
@@ -157,6 +193,8 @@ export interface HoldersInput {
   pool_addresses: Set<string>;
   amm_keys: Set<string>;
   owners: Record<string, string | null>;
+  /** CoinGecko market data for a listed coin (from /coins/markets). Used only to soften a breach, never to create one. */
+  established?: { coin_id: string; market_cap_rank: number | null; volume_24h_usd: number | null } | null;
 }
 
 export function holdersGate(i: HoldersInput, p: Policy = policy): GateResult {
@@ -190,6 +228,28 @@ export function holdersGate(i: HoldersInput, p: Policy = policy): GateResult {
   const reasons: ReasonCode[] = [];
   if (top1 > p.holders.top1_max_pct || top10 > p.holders.top10_max_pct) reasons.push('TOP_HOLDER_CONCENTRATION');
   const idNote = unidentified.length ? ` ${unidentified.length} unidentified program-controlled holder(s) are counted because they are not verified pool vaults.` : '';
+  if (reasons.length && i.established) {
+    // Established, CoinGecko-listed coin: a large holder is most likely an exchange, treasury or protocol reserve, so the
+    // breach is reported with its numbers but does not block. Long-tail tokens never reach this branch.
+    const e = p.holders.established;
+    const est = i.established;
+    const ok = est.market_cap_rank !== null && est.market_cap_rank <= e.max_rank && (est.volume_24h_usd ?? 0) >= e.min_volume_24h_usd && top1 <= e.top1_max_pct && top10 <= e.top10_max_pct;
+    metrics.concentration_breach = true;
+    metrics.established_coin_id = est.coin_id;
+    metrics.established_rank = est.market_cap_rank;
+    metrics.established_volume_24h_usd = est.volume_24h_usd;
+    metrics.established_softened = ok;
+    if (ok) {
+      return {
+        gate: 'holders',
+        status: 'pass',
+        reasons: [],
+        caveats: ['LISTED_CONCENTRATION'],
+        metrics,
+        explanation: `Concentrated, but not blocked: the largest holder holds ${round(top1, 2)}% (limit ${p.holders.top1_max_pct}%) and the top 10 hold ${round(top10, 2)}% (limit ${p.holders.top10_max_pct}%). This is an established coin (CoinGecko rank ${est.market_cap_rank}, $${fmt(est.volume_24h_usd ?? 0)} 24h volume), where a large holder is usually an exchange, treasury or reserve. Limits for this exception: rank at most ${e.max_rank}, volume at least $${fmt(e.min_volume_24h_usd)}, top holder at most ${e.top1_max_pct}%, top 10 at most ${e.top10_max_pct}%.${idNote}`,
+      };
+    }
+  }
   if (reasons.length) {
     return {
       gate: 'holders',

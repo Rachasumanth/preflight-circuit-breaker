@@ -26,6 +26,10 @@ export interface FakeOpts {
   freezeAuthority?: string | null;
   /** CoinGecko's is_honeypot value: true/'yes', 'no', 'unknown'. Default 'no'. */
   honeypot?: string | boolean;
+  /** CoinGecko /coins/markets row for a listed coin. Omit to make the endpoint unavailable. */
+  market?: { rank: number | null; volume: number | null };
+  /** What Solana RPC says about the mint account. Default: a parsed mint with no authorities. 'error' = the RPC read failed. */
+  chain?: { mintAuthority?: string | null; freezeAuthority?: string | null; extensions?: string[] } | 'error' | 'not-a-mint';
 }
 
 /** Hand-built provider that follows CoinGecko/Jupiter response shapes. */
@@ -48,6 +52,10 @@ export function fakeSource(o: FakeOpts = {}): EvidenceSource & { calls: string[]
       if (path === '/search') {
         return rec(path, { coins: o.searchCollision ? [{ id: o.searchCollision.id, symbol: o.symbol ?? 'BONK', market_cap_rank: o.searchCollision.rank }] : [] });
       }
+      if (path === '/coins/markets') {
+        if (!o.market) throw new Error('no market data');
+        return rec(path, [{ id: query!.ids, market_cap_rank: o.market.rank, total_volume: o.market.volume }]);
+      }
       if (path.startsWith('/coins/')) return rec(path, { platforms: { solana: o.searchCollision?.contract ?? null } });
       if (path === '/simple/price') {
         const id = query!.ids;
@@ -65,6 +73,14 @@ export function fakeSource(o: FakeOpts = {}): EvidenceSource & { calls: string[]
       const price = base * (1 + impact(usd) / 100);
       const out = Math.round((usd / price) * 10 ** decimals);
       return { usd_in: usd, fetched_at: new Date().toISOString(), quote: { inAmount: String(usd * 1e6), outAmount: String(out), routePlan: [{ swapInfo: { ammKey: 'AmmKey1111111111111111111111111111111111111', label: 'Fake' } }] } };
+    },
+    async mintAccount() {
+      calls.push('mintAccount');
+      const f = new Date().toISOString();
+      if (o.chain === 'error') return { fetched_at: f, owner: null, parsed: false, mint_authority: null, freeze_authority: null, extensions: [], error: 'rpc error: boom' };
+      if (o.chain === 'not-a-mint') return { fetched_at: f, owner: '11111111111111111111111111111111', parsed: false, mint_authority: null, freeze_authority: null, extensions: [], error: 'account is not an SPL mint' };
+      const c = o.chain ?? {};
+      return { fetched_at: f, owner: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', parsed: true, mint_authority: c.mintAuthority ?? null, freeze_authority: c.freezeAuthority ?? null, extensions: c.extensions ?? [] };
     },
     async exitQuote(_mint, rawAmount, buyUsd) {
       calls.push('exit');

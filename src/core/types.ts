@@ -42,10 +42,14 @@ export type ReasonCode =
   /** Informational: live authority on a CoinGecko-listed token (tokenized stocks, bridged and LP tokens). */
   | 'ISSUER_AUTHORITY'
   | 'AUTHORITY_UNKNOWN'
+  /** Informational: the authority was read from the mint account on Solana because CoinGecko did not report it. */
+  | 'AUTHORITY_FROM_CHAIN'
   | 'HONEYPOT_UNKNOWN'
   | 'JUPITER_IMPACT_ABOVE_CEILING'
   /** Informational: a capture taken before the exit check existed has no sell quote. */
-  | 'EXIT_NOT_RECORDED';
+  | 'EXIT_NOT_RECORDED'
+  /** Informational: concentrated holders on an established, CoinGecko-listed coin (probably an exchange, treasury or reserve). Never on long-tail tokens. */
+  | 'LISTED_CONCENTRATION';
 
 export interface GateResult {
   gate: 'identity' | 'holders' | 'liquidity' | 'price';
@@ -105,6 +109,22 @@ export interface RpcEvidence {
   fetched_at: string;
   /** holder address -> owner program (null = account does not exist) */
   owners: Record<string, string | null>;
+  /** The mint account read from chain. Present only when CoinGecko did not report the mint or freeze authority. */
+  mint_account?: MintAccountEvidence;
+}
+
+/** What a Solana RPC `getAccountInfo` (jsonParsed) says about a mint. Trusted only when `parsed` is true. */
+export interface MintAccountEvidence {
+  fetched_at: string;
+  /** Owning program (Token or Token-2022), or null if the account does not exist. */
+  owner: string | null;
+  /** True only when the account parsed as an SPL mint. A wallet, a missing account or an RPC error is not "no authority". */
+  parsed: boolean;
+  mint_authority: string | null;
+  freeze_authority: string | null;
+  /** Token-2022 extension names (for example permanentDelegate). Shown, not scored. */
+  extensions: string[];
+  error?: string;
 }
 
 export interface EvidenceBundle {

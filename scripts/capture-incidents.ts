@@ -87,6 +87,7 @@ for (const c of cands) {
       jupiter: rec.jupiter,
       jupiter_exit: rec.jupiter_exit,
       rpc_owners: rec.rpc_owners,
+      rpc_mint: rec.rpc_mint,
       observed_verdict: observed,
       observed_usd: observedUsd,
       intent_sizes_usd: [...new Set(sizes)].sort((a, b) => a - b),

@@ -38,7 +38,7 @@ Claude Desktop (`claude_desktop_config.json`) or Cursor (`~/.cursor/mcp.json` or
 
 To allow execution, add `"env": { "PFCB_MCP_ALLOW_EXECUTE": "1" }` to that entry (for Claude Code: `claude mcp add -e PFCB_MCP_ALLOW_EXECUTE=1 preflight -- npx tsx ...`). Leave it out to keep the server check-only.
 
-The configs above are standard MCP client configs. In this repo, only the stdio smoke test below was run; none of these clients were run against it.
+The configs above are standard MCP client configs. The official MCP Inspector CLI and `kiro-cli` were run against this server (see "What was verified" below, with transcripts); Claude Code, Claude Desktop and Cursor were not.
 
 ## Tools
 
@@ -60,7 +60,7 @@ Input rules: `mint` must match `^[1-9A-HJ-NP-Za-km-z]{32,44}$`, `symbol` is 1-32
 | `COINGECKO_API_KEY`, `COINGECKO_BASE_URL`, `JUPITER_BASE_URL`, `SOLANA_RPC_URL` | data providers | Same as the HTTP server. Never returned in tool output. |
 | `DB_PATH` | evidence store | SQLite file for evidence bundles (default `./.data/evidence.db`). |
 | `SETTLEMENT_CLUSTER`, `SIGNER_KEYPAIR_PATH`, `VAULT_KEYPAIR_PATH`, `SOLANA_DEVNET_RPC_URL` | signer | Only read when execution is enabled. |
-| `MAX_SETTLEMENT_USD`, `DAILY_SETTLEMENT_CAP` | `CircuitBreaker.submit` | Settlement caps. Defaults: $1000 on devnet, $2 on mainnet; 200 per day. |
+| `MAX_SETTLEMENT_USD`, `DAILY_SETTLEMENT_CAP` | `CircuitBreaker.submit` | Settlement caps. Defaults: $50,000 on devnet (the transfer is a demo notional to our own vault), $2 on mainnet; 200 per day. |
 
 Error text is scrubbed of configured API keys, RPC URLs and key file paths before it is returned.
 
