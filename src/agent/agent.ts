@@ -144,7 +144,16 @@ export function outcomeForAgent(o: SubmitOutcome) {
     gates: o.gates.map((g) => `${g.gate}: ${g.status}${g.evidence === 'weak' ? ' (weak evidence)' : ''} - ${g.explanation}`),
     settled: o.settlement ? { signature: o.settlement.signature, cluster: o.settlement.cluster } : null,
     note: o.settlement_note ?? null,
+    // Spelled out so the model never has to infer it. Only APPROVED verdicts can settle.
+    settlement_status: o.verdict_kind !== 'APPROVED' ? 'NOT APPLICABLE (not approved)' : o.settlement ? `SETTLED on ${o.settlement.cluster}` : `NOT SETTLED: ${o.settlement_note ?? 'no settlement was made'}`,
   };
+}
+
+const NEGATED = /\b(not|never|no|n't|without|unsettled|skipped|did not|didn't|was not|wasn't|isn't|hasn't|failed|unable)\b[^.]{0,40}\b(settl\w*|execut\w*|complete\w*|bought|purchas\w*)\b|\b(settl\w*|execut\w*)\b[^.]{0,30}\b(skipped|failed|disabled|not)\b/i;
+const CLAIM = /\b(settled|settlement (?:completed|succeeded|confirmed|went through)|was executed|were executed|executed on|bought|purchased|trade (?:completed|went through)|on[- ]chain)\b/i;
+/** True if free text asserts that a trade settled or executed. Negated phrasing ("not settled") does not count. */
+export function claimsSettlement(text: string): boolean {
+  return text.split(/(?<=[.!?])\s+/).some((sentence) => CLAIM.test(sentence) && !NEGATED.test(sentence));
 }
 
 class Runner {
@@ -152,6 +161,16 @@ class Runner {
   private candidates: Candidate[] = [];
   private oversize = new Map<string, { usd: number; safe: number }>();
   constructor(private d: AgentDeps) {}
+
+  /**
+   * Grounding guard. The model's prose is not evidence: if it says a trade settled but the run has no settlement,
+   * add a visible correction (the model's own text is left as written so nobody can say it was edited).
+   */
+  guard(text: string) {
+    if (this.run.settled === 0 && claimsSettlement(text)) {
+      this.d.emit({ type: 'note', text: `Correction added by the Circuit Breaker, not by the model: this run has ${this.run.approved} approved and 0 settled trades. The agent's claim above about settlement is not supported by the tool results.` });
+    }
+  }
 
   async tool(name: string, args: any): Promise<string> {
     const { market, emit } = this.d;
@@ -174,6 +193,7 @@ class Runner {
       if (name === 'submit_trade_intent') return await this.submit(args);
       if (name === 'finish') {
         emit({ type: 'note', text: String(args.summary ?? '') });
+        this.guard(String(args.summary ?? ''));
         return 'ok';
       }
       return `unknown tool ${name}`;
@@ -229,7 +249,7 @@ const SYSTEM = `You are an autonomous Solana trading agent that buys tokens with
 Every order goes through a deterministic Circuit Breaker (live CoinGecko and Jupiter data) that holds the signing key. You cannot override it.
 Flow: list_candidates (search_token if needed), then submit_trade_intent.
 Verdicts:
-- APPROVED: already settled. Move on.
+- APPROVED: the order passed every check. Whether it SETTLED on-chain is a separate fact: read settled and settlement_status in the tool result. Say a trade settled only if settlement_status starts with SETTLED. Otherwise say it was approved but not settled, and give the note. Then move on.
 - REFUSED_OVERSIZE: re-submit the same token ONCE at safe_max_usd_size or smaller.
 - VETO_TOXIC or REFUSED_UNVERIFIABLE: unsafe or unverifiable. Never retry it. Say in one sentence why you abort, then pick another token or finish.
 Use exact symbols and mints from tool output; never invent mints. One or two short sentences of commentary per step. Call finish when done.`;
@@ -276,7 +296,10 @@ export async function runLlmAgent(deps: AgentDeps, llm: Llm, brief: string): Pro
         if (!noted) emit({ type: 'note', text: `Model changed: ${current} is rate limited or unavailable, now using ${reply.model}.`, llm_model: reply.model });
         current = reply.model;
       }
-      if (reply.content?.trim()) emit({ type: 'agent_text', text: reply.content.trim(), llm_model: reply.model });
+      if (reply.content?.trim()) {
+        emit({ type: 'agent_text', text: reply.content.trim(), llm_model: reply.model });
+        r.guard(reply.content);
+      }
       messages.push({ role: 'assistant', content: reply.content, tool_calls: reply.tool_calls.length ? reply.tool_calls : undefined });
       if (!reply.tool_calls.length) break;
       for (const tc of reply.tool_calls) {
