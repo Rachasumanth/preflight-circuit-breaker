@@ -367,7 +367,7 @@ export function liquidityGate(i: LiquidityInput, p: Policy = policy): GateResult
   if (!orderPt) {
     return { gate: 'liquidity', status: 'unverifiable', reasons: ['NO_ROUTE'], metrics, caveats, explanation: `No live quote at the requested order size $${fmt(i.order_usd)}.` };
   }
-  const bound = precisionPct === null ? 'at least' : `at least (within ${precisionPct}% of the true limit)`;
+  const bound = precisionPct === null ? `at least $${fmt(safe)}` : `$${fmt(safe)} or more (a lower bound, within ${precisionPct}% of the true limit)`;
   if (orderPt.impact_pct > ceiling) {
     return {
       gate: 'liquidity',
@@ -379,7 +379,7 @@ export function liquidityGate(i: LiquidityInput, p: Policy = policy): GateResult
     };
   }
   const exitNote = exitLossPct === null ? '' : ` Exit check: selling back returns ${round(100 - exitLossPct, 1)}% of the buy.`;
-  return { gate: 'liquidity', status: 'pass', reasons: [], metrics, caveats, explanation: `$${fmt(i.order_usd)} moves price ${round(orderPt.impact_pct, 2)}% (ceiling ${ceiling}%). Verified safe size is ${bound} $${fmt(safe)}.${exitNote}` };
+  return { gate: 'liquidity', status: 'pass', reasons: [], metrics, caveats, explanation: `$${fmt(i.order_usd)} moves price ${round(orderPt.impact_pct, 2)}% (ceiling ${ceiling}%). Verified safe size is ${bound}.${exitNote}` };
 }
 
 // ---------------------------------------------------------------- Gate 3: cross-venue price deviation
