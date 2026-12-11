@@ -19,4 +19,4 @@ for i in $(seq 1 60); do
   kill -0 "$VPID" 2>/dev/null || { echo "validator exited early:"; tail -5 "$LEDGER/validator.log"; exit 4; }
   sleep 1
 done
-LOCAL_VALIDATOR_URL="http://127.0.0.1:$PORT" npx vitest run tests/settlement.test.ts --reporter=verbose
+LOCAL_VALIDATOR_URL="http://127.0.0.1:$PORT" npx vitest run tests/settlement.test.ts --reporter=verbose --testTimeout="${CHAIN_TEST_TIMEOUT_MS:-60000}"
