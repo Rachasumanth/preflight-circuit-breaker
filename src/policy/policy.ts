@@ -12,7 +12,7 @@ export const policy = {
   /** USD sizes quoted in ascending order. Bisection refines the first bracket that crosses the ceiling. */
   ladder_usd: [10, 100, 500, 2000, 10000, 50000],
   /** Bisect the first bracket that crosses the ceiling until it is this tight (relative to its lower end, or in dollars), at most max_steps quotes. */
-  bisect: { max_steps: 8, rel_tol: 0.02, abs_tol_usd: 50 },
+  bisect: { max_steps: 5, rel_tol: 0.02, abs_tol_usd: 50 },
   /** When every ladder quote is inside the ceiling, test the TVL-implied depth directly with one quote (capped here). */
   ghost_probe_cap_usd: 2_000_000,
   /** Exit liquidity: the tokens a buy receives must be sellable back to USDC. Calibrated on 67 live tokens: median round-trip loss 2.3% at $500, worst sellable 17.3%. */

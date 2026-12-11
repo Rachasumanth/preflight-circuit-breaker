@@ -22,7 +22,9 @@ describe('captured real incidents replay through the same engine', () => {
       expect(r.verdict.kind).toBe(s.observed_verdict!.kind);
       expect(r.verdict.reasons).toEqual(s.observed_verdict!.reasons);
       expect(r.verdict.data_source).toEqual({ mode: 'replay', captured_at_utc: s.captured_at_utc });
-      const observedSafe = s.observed_verdict!.safe_max_usd_size;
+      // Only a size refusal carries a safe size (policy v1.1). Captures recorded a size on vetoes too; that field is not compared.
+      if (r.verdict.kind !== 'REFUSED_OVERSIZE') expect(r.verdict.safe_max_usd_size).toBeNull();
+      const observedSafe = r.verdict.kind === 'REFUSED_OVERSIZE' ? s.observed_verdict!.safe_max_usd_size : null;
       if (observedSafe !== null && s.jupiter_exit !== undefined) expect(r.verdict.safe_max_usd_size).toBe(observedSafe); // current captures reproduce exactly
       // Captures from before policy v1.1 cannot be bisected beyond the sizes they recorded, so the new bound may be looser, never tighter than the truth.
       if (observedSafe !== null && s.jupiter_exit === undefined && r.verdict.safe_max_usd_size !== null) expect(r.verdict.safe_max_usd_size).toBeLessThanOrEqual(observedSafe);

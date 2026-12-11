@@ -165,10 +165,12 @@ export async function preflight(intent: TradeIntent, source: EvidenceSource, now
         if (impact <= ceiling) {
           lastOk = usd;
           lastOkImpact = impact;
-          // The whole ladder is inside the ceiling: probe once at the size that would prove the TVL-implied depth is real.
+          // The whole ladder is inside the ceiling. Keep climbing to (1) the size that would prove the TVL-implied depth is real
+          // and (2) the requested order size if it is larger, so that a refusal bisects up to the order and not from the ladder top.
           if (ri === rungs.length - 1 && usd === policy.ladder_usd[policy.ladder_usd.length - 1]) {
             const probe = ghostProbeUsd(tvlForProbe);
-            if (probe !== null) rungs.push(probe);
+            const extra = [probe, intent.usd_size > usd && intent.usd_size <= 50_000_000 ? intent.usd_size : null].filter((x): x is number => x !== null);
+            for (const x of [...new Set(extra)].sort((a, b) => a - b)) if (x > usd) rungs.push(x);
           }
         } else {
           firstFail = usd;
@@ -259,7 +261,8 @@ export async function preflight(intent: TradeIntent, source: EvidenceSource, now
 
   const agg = aggregate(gates);
   const liqMetrics = gates.find((g) => g.gate === 'liquidity')?.metrics;
-  const safe = liqMetrics && typeof liqMetrics.safe_max_usd_size === 'number' && agg.kind !== 'REFUSED_UNVERIFIABLE' ? (liqMetrics.safe_max_usd_size as number) : null;
+  // Only a size refusal carries a safe size. On a veto or an unverifiable result a "safe size" would invite an agent to trade a token it must not trade.
+  const safe = liqMetrics && typeof liqMetrics.safe_max_usd_size === 'number' && agg.kind === 'REFUSED_OVERSIZE' ? (liqMetrics.safe_max_usd_size as number) : null;
   const verdict: Verdict = {
     kind: agg.kind,
     reasons: agg.reasons,
