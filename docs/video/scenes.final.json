@@ -1,0 +1,115 @@
+{
+  "warmup": [
+    "https://preflight.100-49-174-38.sslip.io/api/health",
+    "https://preflight.100-49-174-38.sslip.io/api/scenarios",
+    "https://preflight.100-49-174-38.sslip.io/api/auto/status"
+  ],
+  "scenes": [
+    { "id": "hook", "page": "hook", "minSeconds": 5 },
+    {
+      "id": "problem", "goto": "SITE",
+      "actions": [
+        { "wait": 1000 },
+        { "click": "#modeReplay" },
+        { "wait": 500 },
+        { "click": "button.sc:has-text('XAUT')" },
+        { "click": "#runBtn" },
+        { "waitFor": "#runMsg:has-text('done')" },
+        { "zoom": 1.2 },
+        { "center": "#feed .verdict" },
+        { "at": 0.25, "markRe": ["#feed .verdict", "Ticker XAUT matches CoinGecko's record for this mint\\."] },
+        { "at": 0.45, "markRe": ["#feed .verdict", "Largest counted holder holds [0-9.]+%, top 10 hold [0-9.]+%"] },
+        { "at": 0.7, "markRe": ["#feed .verdict", "Jupiter has no route to sell this token back to USDC\\."] },
+        { "at": 0.86, "mark": ["#feed .verdict", "You could buy it but not leave."] }
+      ],
+      "minSeconds": 16
+    },
+    {
+      "id": "solution", "goto": "SITE",
+      "actions": [
+        { "wait": 600 },
+        { "zoom": 1.1 },
+        { "at": 0.2, "markRe": ["header", "key-holding guardrail"] },
+        { "at": 0.62, "markRe": ["header", "The agent never holds the key\\."] }
+      ],
+      "minSeconds": 9
+    },
+    {
+      "id": "refuse", "goto": "SITE",
+      "actions": [
+        { "wait": 800 },
+        { "click": "#modeLive" },
+        { "wait": 400 },
+        { "click": "button.sc:has-text('Oversized')" },
+        { "click": "#runBtn" },
+        { "waitFor": "#feed .verdict.REFUSED_OVERSIZE", "timeout": 120000 },
+        { "requireLlm": true },
+        { "zoom": 1.2 },
+        { "center": "#feed .verdict.REFUSED_OVERSIZE" },
+        { "at": 0.5, "markRe": ["#feed .verdict.REFUSED_OVERSIZE", "safe_max_usd_size = \\$[0-9,]+"] },
+        { "at": 0.78, "markRe": ["#feed .verdict.REFUSED_OVERSIZE", "a lower bound, within [0-9.]+% of the true limit"] }
+      ],
+      "minSeconds": 14
+    },
+    {
+      "id": "settle",
+      "actions": [
+        { "waitFor": "#feed .ev.settle", "timeout": 90000 },
+        { "center": "#feed .ev.settle" },
+        { "at": 0.35, "markRe": ["#feed .ev.settle", "Settled WIF \\$[0-9,]+ on devnet"] },
+        { "at": 0.7, "markRe": ["#feed", "devnet demo transfer settled \\(nothing bought\\)\\."] }
+      ],
+      "minSeconds": 10
+    },
+    { "id": "tx", "actions": [{ "txPage": true }, { "wait": 400 }], "minSeconds": 8 },
+    {
+      "id": "verify", "goto": "SITE",
+      "actions": [
+        { "zoom": 1.15 },
+        { "evidenceTx": true },
+        { "waitFor": "#evOut button.primary" },
+        { "click": "#evOut button.primary" },
+        { "waitFor": "#evOut .proof .ok", "timeout": 40000 },
+        { "center": "#evOut .proof" }
+      ],
+      "minSeconds": 9
+    },
+    {
+      "id": "try1", "goto": "SITE",
+      "actions": [
+        { "wait": 600 },
+        { "center": "#pfForm" },
+        { "zoom": 1.2 },
+        { "center": "#pfForm" },
+        { "type": ["#pfForm input[name=mint]", "BqqwjLdgXzNErmpayZ3AahXNfAq9jGdcPLtjFLeNzVAK", 22] },
+        { "type": ["#pfForm input[name=symbol]", "XAUT", 60] },
+        { "click": "#pfForm button" }
+      ],
+      "minSeconds": 5
+    },
+    {
+      "id": "try2",
+      "actions": [
+        { "waitFor": "#pfOut .verdict", "timeout": 60000 },
+        { "center": "#pfOut .verdict" },
+        { "at": 0.4, "markRe": ["#pfOut .verdict", "[0-9,]+x TVL-to-volume"] },
+        { "at": 0.7, "mark": ["#pfOut .verdict", "Jupiter has no route to sell this token back to USDC."] }
+      ],
+      "minSeconds": 6
+    },
+    {
+      "id": "auto", "goto": "SITE",
+      "actions": [
+        { "zoom": 1.1 },
+        { "waitFor": "#autoRuns .autorun", "timeout": 30000 },
+        { "center": "#autoCard" },
+        { "at": 0.3, "markRe": ["#autoStatus", "every [0-9]+ minutes"] }
+      ],
+      "minSeconds": 9
+    },
+    { "id": "mcp", "actions": [{ "terminal": "/home/ubuntu/preflight-circuit-breaker/docs/transcripts/mcp-kiro-cli.txt" }, { "wait": 300 }], "minSeconds": 8 },
+    {
+      "id": "close", "page": "close", "minSeconds": 9
+    }
+  ]
+}

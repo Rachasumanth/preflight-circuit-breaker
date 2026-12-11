@@ -1,31 +1,26 @@
-# Demo script (target about 2:30, limit 3:00)
+# Demo script (final video, 2:02)
 
-The submitted video is rendered from `scenes.json` (kept with the handover files): browser scenes recorded from the deployed site, a title card, a page showing the settlement transaction as returned by the public devnet RPC, and the recorded `kiro-cli` MCP session rendered from `docs/transcripts/mcp-kiro-cli.txt`. Every number on screen comes from the live site or a recorded transcript. The narration is an AI voice (AWS Polly).
+Voice: ElevenLabs "Eric" (`eleven_multilingual_v2`). Narration is 1676 characters in total (budget 2300) and was synthesized once; clips are cached by text. Captions are burned in. Browser scenes are recorded from the deployed site (https://preflight.100-49-174-38.sslip.io); the hook uses numbers read from the captured XAUT snapshot, so every number spoken is on screen.
 
-URL for every browser scene: **https://preflight.100-49-174-38.sslip.io**
+Source of truth: `docs/video/script.json` (narration) and `docs/video/scenes.final.json` (what is on screen and when). Renderer: `docs/video/final.mjs`.
 
-## Before recording
-1. `curl -s https://preflight.100-49-174-38.sslip.io/api/health` shows `ok:true`, an `llm`, `replay_incidents: 8`, and `signer_balance_sol` above 0.
-2. The live-agent scene uses the market and an LLM, so wording and the safe size change on every run. Check the output frames each time.
-3. Keep `.env` and `keys/` off screen.
-
-## Scenes
-| # | On screen | Narration (summary) |
+| # | Narration | On screen |
 |---|---|---|
-| 1 | Title card: one-line pitch, who it is for | What it is and who it is for, in the first 8 seconds. |
-| 2 | Replay: **XAUT** (Tether Gold). Highlight "$889,747,044", "18 trades" and "You could buy it but not leave." | The failure mode: huge advertised TVL, almost no trading, no way to sell. The Circuit Breaker vetoes it. |
-| 3 | Replay: **TSLAx** approved. Highlight the issuer-authority note and the Jupiter vs CoinGecko price | It approves what is safe, and says what it noticed. |
-| 4 | Live data: **Oversized order**, LLM agent running | A live agent is told to buy $40,000 of WIF. |
-| 5 | The full `REFUSED_OVERSIZE` card, `safe_max_usd_size` and "a lower bound, within N% of the true limit" highlighted | The refusal and the safe size, labelled as a lower bound. |
-| 6 | The re-plan, approval and "Settled ... on devnet" line | The agent re-plans, is approved, and the Circuit Breaker settles; the model never holds the key. |
-| 7 | The settlement as returned by `getTransaction` on the devnet RPC: Memo and transfer in one transaction, `err: null` highlighted | One atomic transaction; the memo carries the evidence hash. Solana Explorer blocks automated browsers, so the page shows the raw RPC response; the Explorer link is in the arena. |
-| 8 | Evidence for that same transaction, **Re-Hash & Verify** | The browser recomputes the hash and matches the on-chain memo. |
-| 9 | **Autonomous runs** feed | The agent runs by itself every 30 minutes; each run shows whether the LLM or the scripted fallback decided. |
-| 10 | Recorded `kiro-cli` session using the MCP tool, "not safe to trade" and "You could buy it but not leave." highlighted | Any agent can use it as a guardrail through MCP. |
-| 11 | End card with URLs and attribution | CoinGecko attribution; settlement is a devnet demo transfer. |
+| 1 | Nearly nine hundred million dollars of liquidity. Twenty trades in a day. And no way to sell. | Full-screen facts appear one by one: the token's advertised liquidity, its trade count and traders, and "0 routes to sell". Numbers come from the captured XAUT snapshot. |
+| 2 | This is a real token, captured earlier today. The ticker matches. The holders are spread out. An unguarded agent would buy it, and then be stuck holding it, because Jupiter has no route out. A price check will not catch that. Only a test of the exit will. | Replay of the same token in the arena. Highlighted as spoken: the matching ticker, the spread-out holders, then "no route to sell" and "You could buy it but not leave." |
+| 3 | Pre-Flight Circuit Breaker sits between an AI agent and its wallet. It holds the key, not the agent. Before any trade it checks live CoinGecko and Jupiter data, then signs or refuses. | The live page header: "key-holding guardrail" and "The agent never holds the key" highlighted. |
+| 4 | Here a live agent is told to buy forty thousand dollars of dogwifhat. The Circuit Breaker refuses, and returns the largest size it can verify. That number is a lower bound, and the card says how tight it is. | Live data, LLM agent: the full REFUSED_OVERSIZE card with the safe size and the "lower bound, within N% of the true limit" highlighted. |
+| 5 | The agent re-plans to that size and is approved. The Circuit Breaker signs and settles on Solana devnet. It is a demo transfer, so no tokens change hands. | The re-plan, the approval, the "Settled ... on devnet" line and the agent's sentence "devnet demo transfer settled (nothing bought)". |
+| 6 | The settlement is one atomic transaction. A memo carries the hash of the exact data that cleared the trade. | The settlement as returned by the public devnet RPC: memo with the evidence hash and the transfer in one transaction, `"err": null` highlighted. |
+| 7 | This button recomputes that hash in your browser and compares it with the memo on chain. A separate Python script gets the same answer. | Evidence page for that same transaction; Re-Hash & Verify turns green: "bundle hash equals the onchain Memo". |
+| 8 | Now try it yourself. Paste any Solana token. | The direct check form on the live page; the gold token's address and ticker are typed in and Check is pressed. |
+| 9 | The same gold token, checked live a few hours later. Still blocked, with the reason. | The live result for that token: VETO_TOXIC, with the TVL-to-volume ratio and "no route to sell" highlighted. |
+| 10 | It also works on its own. Every thirty minutes an agent screens trending and new pools, and settles what is safe. Each run is listed with its evidence. | The "Autonomous runs" feed: scheduled runs, planner labels, verdicts, devnet transaction and evidence links. |
+| 11 | And any agent can call it through MCP. Here an AI agent in kiro-cli calls it, and reports that same token as not safe. | The recorded kiro-cli session: the agent calls preflight_check and reports the token as not safe. |
+| 12 | Agents will move real money. They need a gate that cannot be talked out of a veto. Try it at the address on screen. The code is public on GitHub. | End card: the live URL and the GitHub repository, with CoinGecko attribution and the demo-transfer disclosure. |
 
-## Rules for the narration
-- No venue counts ("76 venues" was an overclaim; the TSLAx data has 100 tickers from 56 markets).
-- Say "devnet demo transfer", not "swap".
-- Do not say "partnered with" or "official data partner" about CoinGecko.
-- If the live scene shows the scripted fallback, say so; do not call it an LLM run.
+## Rules
+- Every number spoken is on screen and comes from the live site or a captured real snapshot. The live scene's safe size changes on each run, so it is highlighted but never spoken.
+- Say "devnet demo transfer", never "swap" or "bought". No hype words.
+- If the live scene shows the scripted fallback, the render warns and the scene must be redone; it is never called an LLM run.
+- Solana Explorer blocks automated browsers, so the transaction scene shows the raw devnet RPC response.

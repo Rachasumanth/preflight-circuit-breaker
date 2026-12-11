@@ -1,0 +1,53 @@
+{
+  "voice": "eric",
+  "scenes": [
+    {
+      "id": "hook",
+      "text": "Nearly nine hundred million dollars of liquidity. Twenty trades in a day. And no way to sell."
+    },
+    {
+      "id": "problem",
+      "text": "This is a real token, captured earlier today. The ticker matches. The holders are spread out. An unguarded agent would buy it, and then be stuck holding it, because Jupiter has no route out. A price check will not catch that. Only a test of the exit will."
+    },
+    {
+      "id": "solution",
+      "text": "Pre-Flight Circuit Breaker sits between an AI agent and its wallet. It holds the key, not the agent. Before any trade it checks live CoinGecko and Jupiter data, then signs or refuses."
+    },
+    {
+      "id": "refuse",
+      "text": "Here a live agent is told to buy forty thousand dollars of dogwifhat. The Circuit Breaker refuses, and returns the largest size it can verify. That number is a lower bound, and the card says how tight it is."
+    },
+    {
+      "id": "settle",
+      "text": "The agent re-plans to that size and is approved. The Circuit Breaker signs and settles on Solana devnet. It is a demo transfer, so no tokens change hands."
+    },
+    {
+      "id": "tx",
+      "text": "The settlement is one atomic transaction. A memo carries the hash of the exact data that cleared the trade."
+    },
+    {
+      "id": "verify",
+      "text": "This button recomputes that hash in your browser and compares it with the memo on chain. A separate Python script gets the same answer."
+    },
+    {
+      "id": "try1",
+      "text": "Now try it yourself. Paste any Solana token."
+    },
+    {
+      "id": "try2",
+      "text": "The same gold token, checked live a few hours later. Still blocked, with the reason."
+    },
+    {
+      "id": "auto",
+      "text": "It also works on its own. Every thirty minutes an agent screens trending and new pools, and settles what is safe. Each run is listed with its evidence."
+    },
+    {
+      "id": "mcp",
+      "text": "And any agent can call it through MCP. Here an AI agent in kiro-cli calls it, and reports that same token as not safe."
+    },
+    {
+      "id": "close",
+      "text": "Agents will move real money. They need a gate that cannot be talked out of a veto. Try it at the address on screen. The code is public on GitHub."
+    }
+  ]
+}
