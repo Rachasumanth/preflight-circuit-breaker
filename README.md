@@ -1,6 +1,6 @@
 # Pre-Flight Circuit Breaker
 
-**Live arena:** https://preflight.100-49-174-38.sslip.io (no login, no wallet)
+**Live arena:** https://preflight.100-49-174-38.sslip.io (no login, no wallet) · **Demo video:** https://youtu.be/fNz8eesxWYc
 
 A deterministic safety gate between autonomous Solana trading agents and on-chain execution, built for the CoinGecko *Long Tail* hackathon (AI Agents track).
 
