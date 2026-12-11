@@ -17,7 +17,8 @@
     "calibrate": "tsx scripts/calibrate-thresholds.ts",
     "verify": "tsx scripts/verify.ts",
     "scan:secrets": "tsx scripts/scan-secrets.ts",
-    "test:chain": "bash scripts/test-chain.sh"
+    "test:chain": "bash scripts/test-chain.sh",
+    "watch:once": "tsx scripts/watch-once.ts"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",

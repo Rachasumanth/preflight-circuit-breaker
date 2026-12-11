@@ -251,6 +251,41 @@ async function verify(ev, proof, btn) {
   btn.disabled = false;
 }
 
+// ---------------------------------------------------------------- autonomous runs feed
+const ago = (iso) => {
+  const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  return m < 1 ? 'just now' : m < 90 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
+};
+async function loadAuto() {
+  try {
+    const [st, rr] = await Promise.all([j('/api/auto/status'), j('/api/auto/runs?limit=8')]);
+    const box = $('#autoRuns');
+    if (!st.enabled) {
+      $('#autoStatus').textContent = 'The autonomous watcher is not running on this server.';
+      box.replaceChildren();
+      return;
+    }
+    const spent = (st.spent_lamports / 1e9).toFixed(4);
+    $('#autoStatus').textContent = `An agent runs by itself every ${st.interval_min} minutes: it screens CoinGecko's trending and brand-new Solana pools, checks a few tokens with the Circuit Breaker, and settles approvals on devnet (orders capped at $${st.max_usd_per_trade}). Last run ${st.last_run_at ? ago(st.last_run_at) : 'not yet'}. Devnet spent so far: ${spent} of ${(st.spend_cap_lamports / 1e9).toFixed(1)} SOL cap. ${st.runs_24h} runs and ${st.settled_24h} settlements in 24 h.`;
+    if (!rr.runs.length) return void box.replaceChildren(h('p', { class: 'muted small' }, 'No runs yet. The first one starts shortly after the server boots.'));
+    box.replaceChildren(
+      ...rr.runs.map((r) => {
+        const llm = r.planner === 'llm';
+        return h(
+          'div',
+          { class: 'autorun' },
+          h('div', { class: 'small' }, h('b', {}, `${r.started_at.replace('T', ' ').slice(0, 16)} UTC`), `  (${ago(r.started_at)})  `, h('span', { class: llm ? 'tag-llm' : 'tag-script', title: llm ? 'Decided by the LLM' : 'The LLM was unavailable or rate limited; the scripted planner picked tokens. Verdicts are the same engine.' }, llm ? `LLM agent${r.model ? ' (' + r.model + ')' : ''}` : 'Scripted fallback, NOT LLM-driven'), `  status: ${r.status}`, r.error ? ` (${r.error})` : ''),
+          r.trades.length
+            ? h('table', {}, ...r.trades.map((t) => h('tr', {}, h('td', {}, t.symbol), h('td', {}, usd(t.usd_size)), h('td', {}, h('span', { class: `pill ${t.verdict}` }, t.verdict)), h('td', { class: 'small' }, (t.reasons || []).join(', ') || (t.caveats || []).length ? ((t.reasons || []).join(', ') || 'caveats: ' + t.caveats.join(', ')) : ''), h('td', { class: 'small' }, t.explorer_url ? h('a', { href: t.explorer_url, target: '_blank', rel: 'noopener' }, 'devnet tx') : t.settlement_note ? 'not settled' : ''), h('td', {}, h('button', { class: 'link', onclick: () => loadEvidence(t.evidence_hash) }, 'evidence')))))
+            : h('div', { class: 'small muted' }, (r.notes || []).slice(-1)[0] || 'no trades'),
+        );
+      }),
+    );
+  } catch {
+    /* the feed is optional; the arena keeps working */
+  }
+}
+
 async function loadRecent() {
   try {
     const r = await j('/api/evidence?settled=1&limit=10');
@@ -279,4 +314,6 @@ $('#pfForm').addEventListener('submit', async (e) => {
   }
 });
 
+loadAuto();
+setInterval(loadAuto, 60_000);
 init().catch((e) => ($('#status').textContent = 'Failed to load: ' + e.message));

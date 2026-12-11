@@ -31,6 +31,34 @@ export interface EvidenceRow {
   canonical: string;
 }
 
+export interface AutoRunTrade {
+  symbol: string;
+  mint: string;
+  usd_size: number;
+  verdict: string;
+  reasons: string[];
+  caveats: string[];
+  safe_max_usd_size: number | null;
+  evidence_hash: string;
+  tx_signature: string | null;
+  explorer_url: string | null;
+  settlement_note: string | null;
+}
+export interface AutoRunRow {
+  id: string;
+  started_at: string;
+  finished_at: string | null;
+  /** 'llm' or 'scripted-fallback': stated on the public feed so a scripted run is never presented as LLM-driven. */
+  planner: string;
+  model: string | null;
+  status: 'running' | 'ok' | 'failed' | 'skipped';
+  error: string | null;
+  calls: Record<string, number> | null;
+  trades: AutoRunTrade[];
+  notes: string[];
+  lamports_spent: number;
+}
+
 export class EvidenceStore {
   private db: DatabaseSync;
   constructor(path = config.dbPath) {
@@ -52,6 +80,20 @@ export class EvidenceStore {
       );
       CREATE INDEX IF NOT EXISTS evidence_tx ON evidence(tx_signature);
       CREATE INDEX IF NOT EXISTS evidence_created ON evidence(created_at DESC);
+      CREATE TABLE IF NOT EXISTS auto_runs (
+        id TEXT PRIMARY KEY,
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        planner TEXT NOT NULL,
+        model TEXT,
+        status TEXT NOT NULL,
+        error TEXT,
+        calls_json TEXT,
+        trades_json TEXT NOT NULL,
+        notes_json TEXT NOT NULL,
+        lamports_spent INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS auto_runs_started ON auto_runs(started_at DESC);
     `);
   }
 
@@ -83,6 +125,34 @@ export class EvidenceStore {
     return this.db
       .prepare(`SELECT hash, created_at, mode, verdict_kind, symbol, mint, usd_size, tx_signature, cluster, run_id FROM evidence ${where} ORDER BY created_at DESC LIMIT ?`)
       .all(limit) as unknown as Omit<EvidenceRow, 'canonical'>[];
+  }
+
+  // ---- autonomous watcher run log
+  putAutoRun(r: AutoRunRow) {
+    this.db
+      .prepare(`INSERT OR REPLACE INTO auto_runs (id, started_at, finished_at, planner, model, status, error, calls_json, trades_json, notes_json, lamports_spent) VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(r.id, r.started_at, r.finished_at, r.planner, r.model, r.status, r.error, JSON.stringify(r.calls), JSON.stringify(r.trades), JSON.stringify(r.notes), r.lamports_spent);
+  }
+  listAutoRuns(limit = 20): AutoRunRow[] {
+    const rows = this.db.prepare('SELECT * FROM auto_runs ORDER BY started_at DESC LIMIT ?').all(limit) as unknown as Array<Record<string, any>>;
+    return rows.map((x) => ({ ...x, calls: JSON.parse(x.calls_json ?? 'null'), trades: JSON.parse(x.trades_json), notes: JSON.parse(x.notes_json) }) as AutoRunRow);
+  }
+  /** Start time of the newest run (any status), or null. */
+  lastAutoRunStart(): string | null {
+    return ((this.db.prepare('SELECT started_at s FROM auto_runs ORDER BY started_at DESC LIMIT 1').get() as { s: string } | undefined)?.s) ?? null;
+  }
+  autoStats(sinceIso: string): { runs: number; settled: number; lamports: number; consecutiveFailures: number } {
+    const agg = this.db.prepare(`SELECT COUNT(*) runs, COALESCE(SUM(lamports_spent),0) lam FROM auto_runs WHERE started_at > ?`).get(sinceIso) as { runs: number; lam: number };
+    const total = this.db.prepare(`SELECT COALESCE(SUM(lamports_spent),0) lam FROM auto_runs`).get() as { lam: number };
+    const settled = (this.db.prepare(`SELECT COUNT(*) c FROM evidence e WHERE e.tx_signature IS NOT NULL AND e.run_id IN (SELECT id FROM auto_runs WHERE started_at > ?)`).get(sinceIso) as { c: number }).c;
+    const recent = this.db.prepare(`SELECT status FROM auto_runs ORDER BY started_at DESC LIMIT 6`).all() as Array<{ status: string }>;
+    let fails = 0;
+    for (const r of recent) { if (r.status === 'failed') fails++; else break; }
+    void total;
+    return { runs: agg.runs, settled, lamports: agg.lam, consecutiveFailures: fails };
+  }
+  totalAutoLamports(): number {
+    return (this.db.prepare('SELECT COALESCE(SUM(lamports_spent),0) lam FROM auto_runs').get() as { lam: number }).lam;
   }
 
   settledToday(): number {

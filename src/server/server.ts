@@ -269,5 +269,24 @@ export async function buildServer(opts: { store?: EvidenceStore; breaker?: Circu
   await app.register(fastifyStatic, { root: resolve(ROOT, 'web'), prefix: '/' });
   await app.register(fastifyStatic, { root: resolve(ROOT, 'shared'), prefix: '/shared/', decorateReply: false });
 
+  // main.ts reads these to start the autonomous watcher on the same store, breaker and signer.
+  app.decorate('pfcb', { store, breaker });
+  app.decorate('watcher', null as import('../agent/watcher.js').Watcher | null);
+
+  // ------------------------------------------------------------ autonomous runs (public, read-only)
+  app.get('/api/auto/status', async () => {
+    const w = (app as unknown as { watcher: import('../agent/watcher.js').Watcher | null }).watcher;
+    return w ? w.status() : { enabled: false };
+  });
+  app.get('/api/auto/runs', async (req) => {
+    const q = z.object({ limit: z.coerce.number().min(1).max(50).optional() }).parse(req.query);
+    return {
+      runs: store.listAutoRuns(q.limit ?? 20).map((r) => ({
+        id: r.id, started_at: r.started_at, finished_at: r.finished_at, planner: r.planner, model: r.model, status: r.status,
+        error: r.error, notes: r.notes, calls: r.calls, trades: r.trades,
+      })),
+    };
+  });
+
   return app;
 }

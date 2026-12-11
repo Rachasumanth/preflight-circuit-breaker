@@ -33,6 +33,10 @@ export interface AgentDeps {
   maxSteps?: number;
   /** Maximum number of approved orders the agent may place in this run. */
   maxTrades?: number;
+  /** Hard cap on the USD size of any single order in this run (enforced here, not left to the model). */
+  maxUsdPerTrade?: number;
+  /** Maximum number of submit_trade_intent calls in this run, approved or not (bounds data-provider calls). */
+  maxSubmissions?: number;
 }
 
 export const TOOLS: ToolSpec[] = [
@@ -158,6 +162,7 @@ export function claimsSettlement(text: string): boolean {
 
 class Runner {
   run: AgentRun = { settled: 0, approved: 0, vetoed: 0, refused: 0 };
+  private submissions = 0;
   private candidates: Candidate[] = [];
   private oversize = new Map<string, { usd: number; safe: number }>();
   constructor(private d: AgentDeps) {}
@@ -211,6 +216,9 @@ class Runner {
     const usd = Number(args.usd_size);
     if (!mint || !symbol || !(usd > 0) || !Number.isFinite(usd)) return 'error: mint, symbol and a positive usd_size are required';
     if (maxTrades !== undefined && this.run.approved >= maxTrades) return `error: trade limit of ${maxTrades} reached for this run; call finish`;
+    if (this.d.maxSubmissions !== undefined && this.submissions >= this.d.maxSubmissions) return `error: submission limit of ${this.d.maxSubmissions} reached for this run; call finish`;
+    if (this.d.maxUsdPerTrade !== undefined && usd > this.d.maxUsdPerTrade) return `error: orders in this run may not exceed $${this.d.maxUsdPerTrade}; resubmit at that size or smaller`;
+    this.submissions++;
     const source = market.sourceFor(mint);
     if (!source) {
       const m = 'This mint is not part of the available market data for this session.';
