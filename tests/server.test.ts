@@ -19,7 +19,7 @@ describe('HTTP API', () => {
     const { server } = await app();
     const h = (await server.inject('/api/health')).json();
     expect(h.ok).toBe(true);
-    expect(h.policy_version).toBe('pfcb-policy-v1.0');
+    expect(h.policy_version).toBe('pfcb-policy-v1.1');
     expect((await server.inject('/api/policy')).json().policy.impact_ceiling_pct).toBe(2);
   });
 

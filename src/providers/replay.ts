@@ -1,4 +1,4 @@
-import type { JupiterQuoteRecord, RecordedCall } from '../core/types.js';
+import type { ExitQuoteRecord, JupiterQuoteRecord, RecordedCall } from '../core/types.js';
 import { NoRecordedData, type EvidenceSource } from './types.js';
 
 /** On-disk format of a captured real incident (raw, unmodified provider payloads). */
@@ -14,6 +14,8 @@ export interface CapturedSnapshot {
   coingecko: Record<string, RecordedCall>;
   /** keyed by usd size as string */
   jupiter: Record<string, JupiterQuoteRecord>;
+  /** keyed by the raw token amount sold. Present from policy v1.1 captures. */
+  jupiter_exit?: Record<string, ExitQuoteRecord>;
   /** address -> owner program (null for none) */
   rpc_owners: Record<string, string | null>;
   /** What the engine returned when the capture was taken, for regression comparison. */
@@ -36,6 +38,9 @@ export class ReplaySource implements EvidenceSource {
   get capturedAtUtc() {
     return this.snap.captured_at_utc;
   }
+  get exitRecorded() {
+    return this.snap.jupiter_exit !== undefined;
+  }
   async cg(path: string, query?: Record<string, string>): Promise<RecordedCall> {
     const hit = this.snap.coingecko[cgKey(path, query)];
     if (!hit) throw new NoRecordedData(cgKey(path, query));
@@ -45,6 +50,12 @@ export class ReplaySource implements EvidenceSource {
     if (mint !== this.snap.mint) throw new NoRecordedData(`jupiter:${mint}`);
     const hit = this.snap.jupiter[String(usd)];
     if (!hit) throw new NoRecordedData(`jupiter:${mint}:${usd}`);
+    return structuredClone(hit);
+  }
+  async exitQuote(mint: string, rawAmount: string): Promise<ExitQuoteRecord> {
+    if (mint !== this.snap.mint) throw new NoRecordedData(`jupiter-exit:${mint}`);
+    const hit = this.snap.jupiter_exit?.[rawAmount];
+    if (!hit) throw new NoRecordedData(`jupiter-exit:${mint}:${rawAmount}`);
     return structuredClone(hit);
   }
   async accountOwners(addresses: string[]): Promise<Record<string, string | null>> {
@@ -62,6 +73,7 @@ export class RecordingSource implements EvidenceSource {
   readonly mode = 'live' as const;
   coingecko: Record<string, RecordedCall> = {};
   jupiter: Record<string, JupiterQuoteRecord> = {};
+  jupiter_exit: Record<string, ExitQuoteRecord> = {};
   rpc_owners: Record<string, string | null> = {};
   constructor(private inner: EvidenceSource) {}
   async cg(path: string, query?: Record<string, string>) {
@@ -72,6 +84,11 @@ export class RecordingSource implements EvidenceSource {
   async quote(mint: string, usd: number) {
     const r = await this.inner.quote(mint, usd);
     this.jupiter[String(usd)] = r;
+    return r;
+  }
+  async exitQuote(mint: string, rawAmount: string, buyUsd: number) {
+    const r = await this.inner.exitQuote(mint, rawAmount, buyUsd);
+    this.jupiter_exit[rawAmount] = r;
     return r;
   }
   async accountOwners(addresses: string[]) {

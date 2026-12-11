@@ -105,11 +105,29 @@ async function run() {
   }
 }
 
+// Plain-language labels for the informational flags shown on a passing card.
+const CAVEAT_LABEL = {
+  ISSUER_AUTHORITY: 'issuer keeps mint/freeze authority (normal for tokenized stocks and listed bridged tokens)',
+  AUTHORITY_UNKNOWN: 'mint/freeze authority not reported by CoinGecko',
+  HONEYPOT_UNKNOWN: 'CoinGecko honeypot flag is unknown; the exit check tests selling',
+  UNVERIFIABLE_REFERENCE: 'price reference is not independent',
+  JUPITER_IMPACT_ABOVE_CEILING: "Jupiter's own impact estimate is above the ceiling",
+  EXIT_NOT_RECORDED: 'captured before the exit check existed; no sell quote recorded',
+};
 function gateRows(gates) {
-  return gates.map((g) =>
-    h('div', { class: 'gate' }, h('b', {}, g.gate), h('span', { class: g.status }, g.status), h('span', {}, g.evidence === 'weak' ? h('span', { class: 'weak', title: 'Not an independent reference. Shown for transparency; cannot veto.' }, 'WEAK EVIDENCE') : '', g.explanation)),
-  );
+  return gates.map((g) => {
+    const flags = (g.caveats || []).map((c) => CAVEAT_LABEL[c] || c);
+    return h(
+      'div',
+      { class: 'gate' },
+      h('b', {}, g.gate),
+      h('span', { class: g.status }, g.status),
+      h('span', {}, g.evidence === 'weak' ? h('span', { class: 'weak', title: 'Not an independent reference. Shown for transparency; cannot veto.' }, 'WEAK EVIDENCE') : '', g.explanation, flags.length ? h('div', { class: 'flags' }, 'Notes: ' + flags.join('; ') + '.') : ''),
+    );
+  });
 }
+// Agent text arrives with light markdown; render it as plain text instead of showing stray asterisks and backticks.
+const plain = (t) => String(t).replace(/\*\*(.+?)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1');
 
 // CoinGecko attribution guide: text credit near the data, GeckoTerminal for on-chain data, no endorsement claims.
 const UTM = '?utm_source=preflight-circuit-breaker&utm_medium=referral';
@@ -135,7 +153,7 @@ function render(feed, e) {
       el = h('div', { class: 'ev' }, h('b', {}, `${e.mode === 'live' ? '[LIVE MAINNET MODE]' : '[CAPTURED REAL INCIDENT REPLAY]'} planner: ${e.planner}${e.model ? ' (' + e.model + ')' : ''}`), h('div', { class: 'small muted' }, e.brief));
       break;
     case 'agent_text':
-      el = h('div', { class: 'ev agent' }, h('b', {}, 'Agent: '), e.text);
+      el = h('div', { class: 'ev agent' }, h('b', {}, 'Agent: '), plain(e.text));
       break;
     case 'tool_call':
       el = h('div', { class: 'ev tool' }, `tool ${e.name}(${JSON.stringify(e.args).slice(0, 200)})`);

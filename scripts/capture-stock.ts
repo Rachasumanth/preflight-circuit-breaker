@@ -35,6 +35,7 @@ for (const u of targets) {
     rwa_id: u.rwa_id,
     coingecko: rec.coingecko,
     jupiter: rec.jupiter,
+      jupiter_exit: rec.jupiter_exit,
     rpc_owners: rec.rpc_owners,
     observed_verdict: verdicts[OBSERVED],
     observed_usd: OBSERVED,

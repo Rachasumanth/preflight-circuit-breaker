@@ -31,7 +31,21 @@ export type ReasonCode =
   | 'STALE_REFERENCE'
   | 'INSUFFICIENT_REFERENCE'
   /** Informational only: the price reference is not independent of the pool being traded. Never a veto. */
-  | 'UNVERIFIABLE_REFERENCE';
+  | 'UNVERIFIABLE_REFERENCE'
+  /** No Jupiter route sells the token back to USDC: you could buy it but not leave. */
+  | 'NO_EXIT_ROUTE'
+  | 'EXIT_LOSS_TOO_HIGH'
+  /** CoinGecko lists huge TVL but almost no trading, so the advertised liquidity is not live. */
+  | 'DORMANT_POOL'
+  /** Mint or freeze authority is live on a token with no CoinGecko listing. */
+  | 'LIVE_AUTHORITY'
+  /** Informational: live authority on a CoinGecko-listed token (tokenized stocks, bridged and LP tokens). */
+  | 'ISSUER_AUTHORITY'
+  | 'AUTHORITY_UNKNOWN'
+  | 'HONEYPOT_UNKNOWN'
+  | 'JUPITER_IMPACT_ABOVE_CEILING'
+  /** Informational: a capture taken before the exit check existed has no sell quote. */
+  | 'EXIT_NOT_RECORDED';
 
 export interface GateResult {
   gate: 'identity' | 'holders' | 'liquidity' | 'price';
@@ -42,6 +56,8 @@ export interface GateResult {
   explanation: string;
   /** 'weak' marks a pass that rests on evidence which is not independent. Shown in the UI, never a veto. */
   evidence?: 'strong' | 'weak';
+  /** Informational flags that do not change the status (for example a live issuer authority). */
+  caveats?: ReasonCode[];
 }
 
 export interface Verdict {
@@ -72,11 +88,34 @@ export interface JupiterQuoteRecord {
   error?: string;
 }
 
+/** Jupiter quote for SELLING the tokens a buy would receive back to USDC. Proves there is a way out. */
+export interface ExitQuoteRecord {
+  /** Raw token amount sold (taken from the stored buy quote at `buy_usd`). */
+  token_amount_raw: string;
+  buy_usd: number;
+  fetched_at: string;
+  quote: unknown | null;
+  /** True when Jupiter answered that no route exists (as opposed to a transient error). */
+  no_route: boolean;
+  error?: string;
+}
+
+/** Results of the Solana RPC calls that decide which top holders are excluded. Stored so the holder gate can be recomputed. */
+export interface RpcEvidence {
+  fetched_at: string;
+  /** holder address -> owner program (null = account does not exist) */
+  owners: Record<string, string | null>;
+}
+
 export interface EvidenceBundle {
   policy_version: string;
   timestamp_utc: string;
   coingecko_payloads: Record<string, RecordedCall>;
   jupiter_quotes: JupiterQuoteRecord[];
+  /** Present from policy v1.1. */
+  jupiter_exit_quote?: ExitQuoteRecord | null;
+  /** Present from policy v1.1. */
+  solana_rpc?: RpcEvidence;
   agent_intent: TradeIntent;
   verdict: Verdict;
   final_order_size: number;

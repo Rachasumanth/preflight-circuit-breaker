@@ -1,7 +1,8 @@
-import type { EvidenceBundle, GateResult, JupiterQuoteRecord, RecordedCall, TradeIntent, Verdict } from '../core/types.js';
+import type { EvidenceBundle, ExitQuoteRecord, GateResult, JupiterQuoteRecord, RecordedCall, RpcEvidence, TradeIntent, Verdict } from '../core/types.js';
 import {
   aggregate,
   caveatsOf,
+  ghostProbeUsd,
   holdersGate,
   identityGate,
   liquidityGate,
@@ -13,7 +14,7 @@ import {
   type IdentityInput,
   type PriceInput,
 } from '../policy/policy.js';
-import type { EvidenceSource } from '../providers/types.js';
+import { NoRecordedData, type EvidenceSource } from '../providers/types.js';
 import { markEngineIssued } from './issued.js';
 
 const net = '/onchain/networks/solana';
@@ -119,7 +120,7 @@ export async function preflight(intent: TradeIntent, source: EvidenceSource, now
     }
   }
 
-  // ---- Jupiter quote ladder (ascending, stop at the first violation, then bisect, then the exact order)
+  // ---- Jupiter quote ladder: ascending until the first violation, then interpolate to a tight bound, then the order size.
   const ask = async (usd: number) => {
     const existing = quotes.find((q) => q.usd_in === usd);
     if (existing) return existing;
@@ -128,39 +129,79 @@ export async function preflight(intent: TradeIntent, source: EvidenceSource, now
     return q;
   };
   const ceiling = policy.impact_ceiling_pct;
+  const bisect = policy.bisect;
+  /** Replays only hold the sizes that were recorded. Missing ones end the refinement instead of failing the verdict. */
+  const askOrStop = async (usd: number) => {
+    try {
+      return await ask(usd);
+    } catch (e) {
+      if (e instanceof NoRecordedData) return null;
+      throw e;
+    }
+  };
   let ladderNote: string | null = null;
+  let exitRecord: ExitQuoteRecord | null = null;
+  const tvlForProbe = errored(poolsBody) ? null : ((poolsBody.data as CG[]) ?? []).reduce((s, p) => s + Number(p.attributes?.reserve_in_usd ?? 0), 0);
   if (Number.isFinite(decimals)) {
     try {
       let basePrice: number | null = null;
       let lastOk = 0;
+      let lastOkImpact = 0;
       let firstFail = 0;
-      for (const usd of policy.ladder_usd) {
+      let firstFailImpact = 0;
+      const rungs: number[] = [...policy.ladder_usd];
+      for (let ri = 0; ri < rungs.length; ri++) {
+        const usd = rungs[ri];
         const q = await ask(usd);
         const pt = quotePoint(q, decimals);
         if (!pt) {
           if (usd === policy.ladder_usd[0]) break;
           firstFail = usd;
+          firstFailImpact = Infinity;
           break;
         }
         basePrice ??= pt.price;
-        if ((pt.price / basePrice - 1) * 100 <= ceiling) lastOk = usd;
-        else {
+        const impact = (pt.price / basePrice - 1) * 100;
+        if (impact <= ceiling) {
+          lastOk = usd;
+          lastOkImpact = impact;
+          // The whole ladder is inside the ceiling: probe once at the size that would prove the TVL-implied depth is real.
+          if (ri === rungs.length - 1 && usd === policy.ladder_usd[policy.ladder_usd.length - 1]) {
+            const probe = ghostProbeUsd(tvlForProbe);
+            if (probe !== null) rungs.push(probe);
+          }
+        } else {
           firstFail = usd;
+          firstFailImpact = impact;
           break;
         }
       }
       if (basePrice !== null && firstFail && lastOk) {
-        let lo = lastOk;
-        let hi = firstFail;
-        for (let i = 0; i < policy.max_bisections && hi / lo > 1.3; i++) {
-          const mid = Math.round(Math.sqrt(lo * hi));
+        let lo = lastOk, hi = firstFail, ilo = lastOkImpact, ihi = firstFailImpact;
+        for (let step = 0; step < bisect.max_steps; step++) {
+          if ((hi - lo) / lo <= bisect.rel_tol || hi - lo <= bisect.abs_tol_usd) break;
+          // Secant step toward the ceiling, kept away from the ends so every step makes progress.
+          const t = Number.isFinite(ihi) && ihi > ilo ? (ceiling - ilo) / (ihi - ilo) : 0.5;
+          const mid = Math.round(lo + Math.min(0.9, Math.max(0.1, t)) * (hi - lo));
           if (mid <= lo || mid >= hi) break;
-          const pt = quotePoint(await ask(mid), decimals);
-          if (pt && (pt.price / basePrice - 1) * 100 <= ceiling) lo = mid;
-          else hi = mid;
+          const mq = await askOrStop(mid);
+          if (!mq) break;
+          const pt = quotePoint(mq, decimals);
+          const impact = pt ? (pt.price / basePrice - 1) * 100 : Infinity;
+          if (impact <= ceiling) { lo = mid; ilo = impact; } else { hi = mid; ihi = impact; }
         }
       }
       await ask(intent.usd_size);
+      // Exit liquidity: sell back what a $500 buy receives.
+      const probeBuy = await askOrStop(policy.exit.probe_usd);
+      const outRaw = (probeBuy?.quote as { outAmount?: string } | null)?.outAmount;
+      if (outRaw && source.exitRecorded !== false) {
+        try {
+          exitRecord = await source.exitQuote(mint, outRaw, policy.exit.probe_usd);
+        } catch (e) {
+          if (!(e instanceof NoRecordedData)) throw e;
+        }
+      }
     } catch (e) {
       ladderNote = (e as Error).message;
     }
@@ -172,12 +213,14 @@ export async function preflight(intent: TradeIntent, source: EvidenceSource, now
   const ammKeys = new Set<string>();
   for (const q of quotes) for (const r of ((q.quote as CG | null)?.routePlan as CG[]) ?? []) if (r.swapInfo?.ammKey) ammKeys.add(String(r.swapInfo.ammKey));
   let owners: Record<string, string | null> = {};
+  let rpcEvidence: RpcEvidence | undefined;
   let holdersGateResult: GateResult;
   if (errored(holdersBody)) {
     holdersGateResult = { gate: 'holders', status: 'unverifiable', reasons: ['PROVIDER_ERROR'], metrics: {}, explanation: `CoinGecko top_holders unavailable: ${String(holdersBody.__error ?? 'error')}` };
   } else {
     try {
       owners = await source.accountOwners(holderRows.map((h) => h.address));
+      rpcEvidence = { fetched_at: new Date().toISOString(), owners };
       holdersGateResult = holdersGate({
         holders: holderRows,
         last_updated_at: holdersBody.data?.attributes?.last_updated_at ?? null,
@@ -198,7 +241,10 @@ export async function preflight(intent: TradeIntent, source: EvidenceSource, now
     gates.push({ gate: 'liquidity', status: 'unverifiable', reasons: ['PROVIDER_ERROR'], metrics: {}, explanation: 'Token decimals unknown (CoinGecko info unavailable).' });
     gates.push({ gate: 'price', status: 'unverifiable', reasons: ['PROVIDER_ERROR'], metrics: {}, explanation: 'Token decimals unknown (CoinGecko info unavailable).' });
   } else {
-    let liq = liquidityGate({ decimals, order_usd: intent.usd_size, quotes, advertised_tvl_usd: tvl });
+    const poolList = errored(poolsBody) ? [] : ((poolsBody.data as CG[]) ?? []);
+    const volume24 = poolList.some((p) => p.attributes?.volume_usd?.h24 !== undefined) ? poolList.reduce((s, p) => s + Number(p.attributes?.volume_usd?.h24 ?? 0), 0) : null;
+    const tx24 = poolList.some((p) => p.attributes?.transactions?.h24 !== undefined) ? poolList.reduce((s, p) => s + Number(p.attributes?.transactions?.h24?.buys ?? 0) + Number(p.attributes?.transactions?.h24?.sells ?? 0), 0) : null;
+    let liq = liquidityGate({ decimals, order_usd: intent.usd_size, quotes, advertised_tvl_usd: tvl, volume_24h_usd: volume24, tx_24h: tx24, exit: exitRecord, exit_expected: source.exitRecorded !== false });
     if (ladderNote && liq.status !== 'veto') liq = { ...liq, status: 'unverifiable', reasons: ['PROVIDER_ERROR'], explanation: `Quote evidence incomplete: ${ladderNote}` };
     gates.push(liq);
     const basePt = quotes.length ? quotePoint([...quotes].sort((a, b) => a.usd_in - b.usd_in)[0], decimals) : null;
@@ -229,6 +275,8 @@ export async function preflight(intent: TradeIntent, source: EvidenceSource, now
     timestamp_utc: now.toISOString(),
     coingecko_payloads: cgp,
     jupiter_quotes: [...quotes].sort((a, b) => a.usd_in - b.usd_in),
+    jupiter_exit_quote: exitRecord,
+    solana_rpc: rpcEvidence,
     agent_intent: intent,
     verdict,
     final_order_size: approved ? intent.usd_size : 0,

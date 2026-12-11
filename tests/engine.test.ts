@@ -19,14 +19,17 @@ describe('preflight engine (deterministic, fake providers)', () => {
   });
 
   it('REFUSES oversize with a safe_max_usd_size the agent can re-plan to, and the re-plan then APPROVES', async () => {
-    const impact = (u: number) => u / 1500; // 2% ceiling at $3000
+    const impact = (u: number) => u / 1500; // price(u) = base * (1 + u/150000); impact is measured against the $10 quote
     const big = await preflight(intent(40000), fakeSource({ impact, tvl: 400_000 }));
     expect(big.verdict.kind).toBe('REFUSED_OVERSIZE');
     expect(big.approved).toBe(false);
     expect(big.bundle.final_order_size).toBe(0);
     const safe = big.verdict.safe_max_usd_size!;
-    expect(safe).toBeGreaterThan(500);
-    expect(safe).toBeLessThanOrEqual(3000);
+    // Analytical limit of the model: (1 + u/150000) / (1 + 10/150000) = 1.02  =>  u = 3010.2
+    const trueLimit = (1.02 * (1 + 10 / 150000) - 1) * 150000;
+    expect(safe).toBeLessThanOrEqual(trueLimit); // a lower bound must never exceed the truth
+    expect(safe).toBeGreaterThanOrEqual(trueLimit * 0.98); // and it is tight: within 2% of the true limit
+    expect(big.bundle.verdict.gates.find((g) => g.gate === 'liquidity')!.metrics.safe_max_is_lower_bound).toBe(true);
     const again = await preflight(intent(safe), fakeSource({ impact, tvl: 400_000 }));
     expect(again.verdict.kind).toBe('APPROVED');
   });
@@ -113,6 +116,6 @@ describe('preflight engine (deterministic, fake providers)', () => {
     const t3 = structuredClone(r.bundle);
     (t3.coingecko_payloads.top_holders.body as any).data.attributes.holders[0].percentage = '0.1';
     for (const t of [t1, t2, t3]) expect(hashBundle(t).hash).not.toBe(hash);
-    expect(Object.keys(r.bundle).sort()).toEqual(['agent_intent', 'coingecko_payloads', 'final_order_size', 'jupiter_quotes', 'policy_version', 'timestamp_utc', 'verdict']);
+    expect(Object.keys(r.bundle).sort()).toEqual(['agent_intent', 'coingecko_payloads', 'final_order_size', 'jupiter_exit_quote', 'jupiter_quotes', 'policy_version', 'solana_rpc', 'timestamp_utc', 'verdict']);
   });
 });

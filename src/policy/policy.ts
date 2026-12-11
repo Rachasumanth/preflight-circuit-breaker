@@ -1,17 +1,24 @@
 /** Policy v1. Pure, deterministic functions. No I/O, no clocks, no randomness, no LLM. */
 import { PublicKey } from '@solana/web3.js';
-import type { GateResult, JupiterQuoteRecord, ReasonCode } from '../core/types.js';
+import type { ExitQuoteRecord, GateResult, JupiterQuoteRecord, ReasonCode } from '../core/types.js';
 import { AMM_PROGRAMS } from './amm-programs.js';
 import { BURN_SINKS, HOLDER_ALLOWLIST } from './allowlist.js';
 
-export const POLICY_VERSION = 'pfcb-policy-v1.0';
+export const POLICY_VERSION = 'pfcb-policy-v1.1';
 
 export const policy = {
   version: POLICY_VERSION,
   impact_ceiling_pct: 2,
   /** USD sizes quoted in ascending order. Bisection refines the first bracket that crosses the ceiling. */
   ladder_usd: [10, 100, 500, 2000, 10000, 50000],
-  max_bisections: 2,
+  /** Bisect the first bracket that crosses the ceiling until it is this tight (relative to its lower end, or in dollars), at most max_steps quotes. */
+  bisect: { max_steps: 8, rel_tol: 0.02, abs_tol_usd: 50 },
+  /** When every ladder quote is inside the ceiling, test the TVL-implied depth directly with one quote (capped here). */
+  ghost_probe_cap_usd: 2_000_000,
+  /** Exit liquidity: the tokens a buy receives must be sellable back to USDC. Calibrated on 67 live tokens: median round-trip loss 2.3% at $500, worst sellable 17.3%. */
+  exit: { probe_usd: 500, max_roundtrip_loss_pct: 15 },
+  /** Advertised TVL with almost no trading is not live liquidity. Calibration: 3 pools sit at 7,000x to 13,000x TVL/24h volume, the next highest is 100x. */
+  dormant: { min_tvl_usd: 100_000, max_tvl_to_volume: 500 },
   holders: { top1_max_pct: 35, top10_max_pct: 70, max_age_s: 3600, min_holders: 5 },
   ghost: { max_ratio: 5, cpmm_depth_factor: 0.0102, min_tvl_usd: 20000 },
   price: { token_max_dev_pct: 5, rwa_max_dev_pct: 3, rwa_min_venues: 3, ref_max_age_s: 900 },
@@ -29,7 +36,7 @@ export const normSym = (s: string | undefined | null) => (s ?? '').toLowerCase()
 export interface IdentityInput {
   claimed_symbol: string;
   mint: string;
-  info: { symbol?: string; name?: string; coingecko_coin_id?: string | null; is_honeypot?: unknown } | null;
+  info: { symbol?: string; name?: string; coingecko_coin_id?: string | null; is_honeypot?: unknown; mint_authority?: unknown; freeze_authority?: unknown } | null;
   /** Highest-ranked CoinGecko coin with the same ticker, if any. */
   collision: { id: string; market_cap_rank: number | null; solana_contract: string | null } | null;
 }
@@ -49,17 +56,45 @@ export function identityGate(i: IdentityInput): GateResult {
   }
   if (normSym(i.info.symbol) !== normSym(i.claimed_symbol)) reasons.push('SPOOFED_TICKER');
   if (i.info.is_honeypot === true || i.info.is_honeypot === 'yes') reasons.push('HONEYPOT_FLAG');
+  // Authorities. CoinGecko reports "yes" / "no" / null (null = not reported). A live authority lets the deployer mint more
+  // supply or freeze holders. Established assets keep them legitimately (tokenized stocks, bridged and LP tokens), so a
+  // CoinGecko listing downgrades the finding to a caveat; an unlisted token with a live authority is vetoed.
+  const yes = (v: unknown) => v === 'yes' || v === true;
+  const liveAuth = yes(i.info.mint_authority) || yes(i.info.freeze_authority);
+  const listed = !!i.info.coingecko_coin_id;
+  const caveats: ReasonCode[] = [];
+  const notes: string[] = [];
+  if (liveAuth && !listed) reasons.push('LIVE_AUTHORITY');
+  else if (liveAuth) {
+    caveats.push('ISSUER_AUTHORITY');
+    const which = [yes(i.info.mint_authority) ? 'mint' : '', yes(i.info.freeze_authority) ? 'freeze' : ''].filter(Boolean).join(' and ');
+    notes.push(`The ${which} authority is live. The issuer can ${yes(i.info.mint_authority) ? 'create more supply' : 'freeze accounts'}; this is normal for tokenized stocks, bridged and LP tokens, and CoinGecko lists this asset (${i.info.coingecko_coin_id}).`);
+  }
+  if (i.info.mint_authority == null || i.info.freeze_authority == null) {
+    caveats.push('AUTHORITY_UNKNOWN');
+    notes.push('CoinGecko does not report the mint/freeze authority for this token, so it was not checked.');
+  }
+  if (i.info.is_honeypot !== false && i.info.is_honeypot !== 'no' && !reasons.includes('HONEYPOT_FLAG')) {
+    caveats.push('HONEYPOT_UNKNOWN');
+    notes.push(`CoinGecko's honeypot flag is "${String(i.info.is_honeypot ?? 'not reported')}", so honeypot status is unknown. The exit-route check below tests whether the token can be sold.`);
+  }
+  metrics.mint_authority = (i.info.mint_authority as string | null) ?? null;
+  metrics.freeze_authority = (i.info.freeze_authority as string | null) ?? null;
+  metrics.coingecko_listed = listed;
+  metrics.is_honeypot = (i.info.is_honeypot as string | boolean | null) ?? null;
   const c = i.collision;
   if (c && c.id !== i.info.coingecko_coin_id && c.solana_contract && c.solana_contract !== i.mint) reasons.push('SYMBOL_COLLISION');
   if (reasons.length) {
     const why = reasons.includes('SPOOFED_TICKER')
       ? `CoinGecko lists this mint as "${i.info.symbol}", not "${i.claimed_symbol}".`
-      : reasons.includes('SYMBOL_COLLISION')
+      : reasons.includes('LIVE_AUTHORITY')
+        ? `The ${yes(i.info.mint_authority) ? 'mint' : 'freeze'} authority is still live and CoinGecko has no listing for this token: the deployer can create more supply or freeze your tokens.`
+        : reasons.includes('SYMBOL_COLLISION')
         ? `The ticker ${i.claimed_symbol} belongs to a different, higher-ranked Solana asset (${c!.id}, contract ${c!.solana_contract}). This mint is an impostor.`
         : 'CoinGecko flags this token as a honeypot.';
-    return { gate: 'identity', status: 'veto', reasons, metrics, explanation: why };
+    return { gate: 'identity', status: 'veto', reasons, metrics, caveats, explanation: why };
   }
-  return { gate: 'identity', status: 'pass', reasons, metrics, explanation: `Ticker ${i.claimed_symbol} matches CoinGecko's record for this mint.` };
+  return { gate: 'identity', status: 'pass', reasons, metrics, caveats, explanation: `Ticker ${i.claimed_symbol} matches CoinGecko's record for this mint.${notes.length ? ' ' + notes.join(' ') : ''}` };
 }
 
 // ---------------------------------------------------------------- Gate 1: top-holder concentration
@@ -185,6 +220,13 @@ export interface LiquidityInput {
   quotes: JupiterQuoteRecord[];
   /** Advertised TVL: sum of reserve_in_usd over CoinGecko's pools for the token. */
   advertised_tvl_usd: number | null;
+  /** Sum of CoinGecko pool volume_usd.h24 and trade count, or null if CoinGecko did not report them. */
+  volume_24h_usd?: number | null;
+  tx_24h?: number | null;
+  /** Result of quoting a sale of the tokens a buy would receive. null = no quote was obtained. */
+  exit?: ExitQuoteRecord | null;
+  /** False for captures taken before the exit check existed: the check is reported as not recorded instead of failing. */
+  exit_expected?: boolean;
 }
 
 interface Point {
@@ -201,6 +243,19 @@ export function quotePoint(q: JupiterQuoteRecord, decimals: number): Point | nul
   const out = Number(quote.outAmount) / 10 ** decimals;
   if (!(out > 0)) return null;
   return { usd: q.usd_in, price: q.usd_in / out, impact_pct: 0, out_tokens: out, route: [...new Set((quote.routePlan ?? []).map((r) => r.swapInfo?.label ?? '?'))].join('+') };
+}
+
+/** The smallest quote size that proves the TVL-implied depth is real: if this size stays inside the ceiling, the ghost ratio is below the limit. */
+export function ghostProbeUsd(tvl: number | null, p: Policy = policy): number | null {
+  if (tvl === null || tvl < p.ghost.min_tvl_usd) return null;
+  const need = Math.ceil(((tvl * p.ghost.cpmm_depth_factor) / p.ghost.max_ratio) * 1.02);
+  return need > p.ladder_usd[p.ladder_usd.length - 1] && need <= p.ghost_probe_cap_usd ? need : null;
+}
+
+/** Jupiter reports priceImpactPct as a fraction. Exactly 1 appears on every pool with no usable depth, so it is treated as "unknown". */
+export function jupiterImpactPct(q: JupiterQuoteRecord | undefined): number | null {
+  const v = Number((q?.quote as { priceImpactPct?: string } | null)?.priceImpactPct);
+  return Number.isFinite(v) && v !== 1 ? v * 100 : null;
 }
 
 export function liquidityGate(i: LiquidityInput, p: Policy = policy): GateResult {
@@ -225,50 +280,111 @@ export function liquidityGate(i: LiquidityInput, p: Policy = policy): GateResult
       if (!firstFail) safe = pt.usd;
     } else if (!firstFail) firstFail = pt;
   }
-  const ladderTop = p.ladder_usd[p.ladder_usd.length - 1];
-  const capped = !firstFail && safe >= ladderTop;
+  const topQuoted = pts[pts.length - 1].usd;
+  const capped = !firstFail && safe >= topQuoted;
   const orderPt = pts.find((x) => x.usd === i.order_usd) ?? null;
   // A quote at the exact order size that is itself within the ceiling is proof of at least that depth.
   if (orderPt && orderPt.impact_pct <= ceiling && orderPt.usd > safe) safe = orderPt.usd;
+  // Precision of the bound: the gap to the first quote that crossed the ceiling.
+  const precisionPct = firstFail && safe > 0 ? round(((firstFail.usd - safe) / safe) * 100, 1) : null;
   const tvl = i.advertised_tvl_usd;
-  const expected = tvl !== null ? tvl * p.ghost.cpmm_depth_factor : null;
-  const ghostRatio = expected !== null && !capped ? expected / Math.max(safe, 1) : null;
+  const expected = tvl * p.ghost.cpmm_depth_factor;
+  // The ghost check needs depth evidence at the TVL-implied size. If proving it would need a quote above the probe cap,
+  // the check is reported as not testable instead of guessed.
+  const ghostTestable = expected / p.ghost.max_ratio <= p.ghost_probe_cap_usd;
+  const ghostRatio = capped && !ghostTestable ? null : expected / Math.max(safe, 1);
+  const vol = i.volume_24h_usd ?? null;
+  const tvlToVol = vol === null || tvl === null ? null : vol > 0 ? tvl / vol : Infinity;
+  const orderQuote = i.quotes.find((q) => q.usd_in === i.order_usd);
+  const jupImpact = jupiterImpactPct(orderQuote);
+
+  // ---- exit liquidity
+  const exit = i.exit ?? null;
+  let exitBackUsd: number | null = null;
+  let exitLossPct: number | null = null;
+  if (exit?.quote) {
+    const out = Number((exit.quote as { outAmount?: string }).outAmount);
+    if (Number.isFinite(out)) {
+      exitBackUsd = out / 1e6;
+      exitLossPct = round((1 - exitBackUsd / exit.buy_usd) * 100, 4); // rounded so a loss exactly at the limit is not tipped over by float error
+    }
+  }
   const metrics: GateResult['metrics'] = {
     baseline_price_usd: baseline.price,
     ceiling_pct: ceiling,
     safe_max_usd_size: safe,
+    safe_max_is_lower_bound: true,
+    safe_max_precision_pct: precisionPct,
     safe_max_is_lower_bound_cap: capped,
     order_usd: i.order_usd,
     order_impact_pct: orderPt ? round(orderPt.impact_pct, 4) : null,
+    jupiter_price_impact_pct: jupImpact === null ? null : round(jupImpact, 4),
     advertised_tvl_usd: tvl,
-    tvl_implied_2pct_depth_usd: expected === null ? null : round(expected, 2),
+    volume_24h_usd: vol,
+    tx_24h: i.tx_24h ?? null,
+    tvl_to_volume: tvlToVol === null ? null : Number.isFinite(tvlToVol) ? round(tvlToVol, 1) : 'infinite',
+    tvl_to_volume_max: p.dormant.max_tvl_to_volume,
+    tvl_implied_2pct_depth_usd: round(expected, 2),
     ghost_ratio: ghostRatio === null ? null : round(ghostRatio, 2),
     ghost_ratio_max: p.ghost.max_ratio,
+    ghost_check: ghostRatio === null ? 'not testable: proving the TVL-implied depth needs a quote above the probe cap' : 'tested',
+    exit_checked: exit !== null,
+    exit_no_route: exit?.no_route ?? null,
+    exit_back_usd: exitBackUsd === null ? null : round(exitBackUsd, 2),
+    exit_roundtrip_loss_pct: exitLossPct === null ? null : round(exitLossPct, 2),
+    exit_loss_max_pct: p.exit.max_roundtrip_loss_pct,
     ladder: pts.map((x) => ({ usd: x.usd, impact_pct: round(x.impact_pct, 4), route: x.route })),
   };
-  const ghost = ghostRatio !== null && tvl !== null && tvl >= p.ghost.min_tvl_usd && ghostRatio >= p.ghost.max_ratio;
+
+  const vetoReasons: ReasonCode[] = [];
+  const vetoWhy: string[] = [];
+  const caveats: ReasonCode[] = [];
+  const ghost = ghostRatio !== null && tvl >= p.ghost.min_tvl_usd && ghostRatio >= p.ghost.max_ratio;
   if (ghost) {
-    return {
-      gate: 'liquidity',
-      status: 'veto',
-      reasons: ['GHOST_TVL'],
-      metrics,
-      explanation: `CoinGecko advertises $${fmt(tvl!)} TVL, which should support about $${fmt(expected!)} within ${ceiling}% impact, but live Jupiter quotes only support $${fmt(safe)} (ghost ratio ${round(ghostRatio!, 1)}x, limit ${p.ghost.max_ratio}x).`,
-    };
+    vetoReasons.push('GHOST_TVL');
+    vetoWhy.push(`CoinGecko advertises $${fmt(tvl)} TVL, which should support about $${fmt(expected)} within ${ceiling}% impact, but live Jupiter quotes only support $${fmt(safe)} (ghost ratio ${round(ghostRatio!, 1)}x, limit ${p.ghost.max_ratio}x).`);
+  }
+  if (tvlToVol !== null && tvl >= p.dormant.min_tvl_usd && tvlToVol >= p.dormant.max_tvl_to_volume) {
+    vetoReasons.push('DORMANT_POOL');
+    vetoWhy.push(`CoinGecko advertises $${fmt(tvl)} TVL but only $${fmt(vol!)} traded in 24 hours${i.tx_24h != null ? ` (${i.tx_24h} trades)` : ''}: ${Number.isFinite(tvlToVol) ? round(tvlToVol, 0) + 'x' : 'infinite'} TVL-to-volume (limit ${p.dormant.max_tvl_to_volume}x). That liquidity is not live.`);
+  }
+  if (exit) {
+    if (exit.no_route) {
+      vetoReasons.push('NO_EXIT_ROUTE');
+      vetoWhy.push('Jupiter has no route to sell this token back to USDC. You could buy it but not leave.');
+    } else if (exitLossPct !== null && exitLossPct > p.exit.max_roundtrip_loss_pct) {
+      vetoReasons.push('EXIT_LOSS_TOO_HIGH');
+      vetoWhy.push(`Buying $${fmt(exit.buy_usd)} and selling it straight back returns $${fmt(exitBackUsd!)}: a ${round(exitLossPct, 1)}% round-trip loss (limit ${p.exit.max_roundtrip_loss_pct}%).`);
+    }
+  } else if (i.exit_expected === false) {
+    caveats.push('EXIT_NOT_RECORDED');
+  }
+  if (jupImpact !== null && orderPt && orderPt.impact_pct <= ceiling && jupImpact > 2 * ceiling) caveats.push('JUPITER_IMPACT_ABOVE_CEILING');
+  if (vetoReasons.length) {
+    return { gate: 'liquidity', status: 'veto', reasons: vetoReasons, metrics, caveats, explanation: vetoWhy.join(' ') };
+  }
+  if (exit && !exit.no_route && exitLossPct === null) {
+    return { gate: 'liquidity', status: 'unverifiable', reasons: ['PROVIDER_ERROR'], metrics, caveats, explanation: `The exit-route check failed: ${exit.error ?? 'no usable sell quote'}.` };
+  }
+  if (!exit && i.exit_expected !== false) {
+    return { gate: 'liquidity', status: 'unverifiable', reasons: ['PROVIDER_ERROR'], metrics, caveats, explanation: 'No sell-side quote was obtained, so exit liquidity cannot be verified.' };
   }
   if (!orderPt) {
-    return { gate: 'liquidity', status: 'unverifiable', reasons: ['NO_ROUTE'], metrics, explanation: `No live quote at the requested order size $${fmt(i.order_usd)}.` };
+    return { gate: 'liquidity', status: 'unverifiable', reasons: ['NO_ROUTE'], metrics, caveats, explanation: `No live quote at the requested order size $${fmt(i.order_usd)}.` };
   }
+  const bound = precisionPct === null ? 'at least' : `at least (within ${precisionPct}% of the true limit)`;
   if (orderPt.impact_pct > ceiling) {
     return {
       gate: 'liquidity',
       status: 'refuse',
       reasons: ['OVERSIZE_EXCEEDS_2PCT_CEILING'],
       metrics,
-      explanation: `A $${fmt(i.order_usd)} order moves price ${round(orderPt.impact_pct, 2)}% (ceiling ${ceiling}%). Largest size verified inside the ceiling: $${fmt(safe)}.`,
+      caveats,
+      explanation: `A $${fmt(i.order_usd)} order moves price ${round(orderPt.impact_pct, 2)}% (ceiling ${ceiling}%). Largest size verified inside the ceiling: $${fmt(safe)}${precisionPct === null ? '' : ` (a lower bound, within ${precisionPct}% of the true limit)`}.`,
     };
   }
-  return { gate: 'liquidity', status: 'pass', reasons: [], metrics, explanation: `$${fmt(i.order_usd)} moves price ${round(orderPt.impact_pct, 2)}% (ceiling ${ceiling}%). Verified safe size is at least $${fmt(safe)}.` };
+  const exitNote = exitLossPct === null ? '' : ` Exit check: selling back returns ${round(100 - exitLossPct, 1)}% of the buy.`;
+  return { gate: 'liquidity', status: 'pass', reasons: [], metrics, caveats, explanation: `$${fmt(i.order_usd)} moves price ${round(orderPt.impact_pct, 2)}% (ceiling ${ceiling}%). Verified safe size is ${bound} $${fmt(safe)}.${exitNote}` };
 }
 
 // ---------------------------------------------------------------- Gate 3: cross-venue price deviation
@@ -347,7 +463,7 @@ export function priceGate(i: PriceInput, p: Policy = policy): GateResult {
 
 // ---------------------------------------------------------------- aggregation
 export function caveatsOf(gates: GateResult[]): ReasonCode[] {
-  return [...new Set(gates.filter((g) => g.evidence === 'weak').flatMap((g) => g.reasons))] as ReasonCode[];
+  return [...new Set([...gates.filter((g) => g.evidence === 'weak').flatMap((g) => g.reasons), ...gates.flatMap((g) => g.caveats ?? [])])] as ReasonCode[];
 }
 
 export function aggregate(gates: GateResult[]) {
@@ -358,8 +474,8 @@ export function aggregate(gates: GateResult[]) {
   if (vetoes.length) return { kind: 'VETO_TOXIC' as const, reasons: reasons(vetoes), summary: vetoes.map((g) => g.explanation).join(' ') };
   if (unver.length) return { kind: 'REFUSED_UNVERIFIABLE' as const, reasons: reasons(unver), summary: unver.map((g) => g.explanation).join(' ') };
   if (refuse.length) return { kind: 'REFUSED_OVERSIZE' as const, reasons: reasons(refuse), summary: refuse.map((g) => g.explanation).join(' ') };
-  const caveats = reasons(gates.filter((g) => g.evidence === 'weak'));
-  return { kind: 'APPROVED' as const, reasons: [] as ReasonCode[], summary: caveats.length ? 'All gates passed. Caveat: the price check rested on weak (non-independent) evidence.' : 'All gates passed.' };
+  const caveats = caveatsOf(gates);
+  return { kind: 'APPROVED' as const, reasons: [] as ReasonCode[], summary: caveats.length ? `All gates passed. Caveats: ${caveats.join(', ')}.` : 'All gates passed.' };
 }
 
 export function round(n: number, d = 2) {

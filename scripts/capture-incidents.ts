@@ -85,6 +85,7 @@ for (const c of cands) {
       rwa_id: c.rwa_id,
       coingecko: rec.coingecko,
       jupiter: rec.jupiter,
+      jupiter_exit: rec.jupiter_exit,
       rpc_owners: rec.rpc_owners,
       observed_verdict: observed,
       observed_usd: observedUsd,

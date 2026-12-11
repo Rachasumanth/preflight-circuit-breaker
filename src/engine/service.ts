@@ -14,7 +14,7 @@ export interface SubmitOutcome {
   safe_max_usd_size: number | null;
   /** Informational flags on an otherwise passing verdict, e.g. UNVERIFIABLE_REFERENCE. */
   caveats: Verdict['caveats'];
-  gates: Array<{ gate: string; status: string; evidence: 'strong' | 'weak'; reasons: string[]; explanation: string; metrics: Record<string, unknown> }>;
+  gates: Array<{ gate: string; status: string; evidence: 'strong' | 'weak'; reasons: string[]; caveats: string[]; explanation: string; metrics: Record<string, unknown> }>;
   evidence_hash: string;
   evidence_url: string;
   data_source: Verdict['data_source'];
@@ -62,7 +62,7 @@ export class CircuitBreaker {
       summary: v.summary,
       safe_max_usd_size: v.safe_max_usd_size,
       caveats: v.caveats,
-      gates: v.gates.map((g) => ({ gate: g.gate, status: g.status, evidence: g.evidence ?? 'strong', reasons: g.reasons, explanation: g.explanation, metrics: g.metrics })),
+      gates: v.gates.map((g) => ({ gate: g.gate, status: g.status, evidence: g.evidence ?? 'strong', reasons: g.reasons, caveats: g.caveats ?? [], explanation: g.explanation, metrics: g.metrics })),
       evidence_hash: hash,
       evidence_url: `/api/evidence/${hash}`,
       data_source: v.data_source,

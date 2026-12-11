@@ -1,6 +1,7 @@
 import { Keypair, PublicKey } from '@solana/web3.js';
+import type { ExitQuoteRecord } from '../src/core/types.js';
 import { describe, expect, it } from 'vitest';
-import { AMM_AUTHORITY_PDAS, aggregate, caveatsOf, holdersGate, identityGate, liquidityGate, normSym, policy, priceGate } from '../src/policy/policy.js';
+import { AMM_AUTHORITY_PDAS, aggregate, caveatsOf, ghostProbeUsd, holdersGate, identityGate, jupiterImpactPct, liquidityGate, normSym, policy, priceGate } from '../src/policy/policy.js';
 
 const q = (usd: number, price: number, decimals = 6) => ({ usd_in: usd, fetched_at: '', quote: { outAmount: String(Math.round((usd / price) * 10 ** decimals)) } });
 const ladder = (impactAt: (u: number) => number) => [10, 100, 500, 2000, 10000, 50000].map((u) => q(u, 1 * (1 + impactAt(u) / 100)));
@@ -122,34 +123,134 @@ describe('holders gate', () => {
   });
 });
 
+const exitOk = (lossPct = 0.5, buyUsd = 500): ExitQuoteRecord => ({ token_amount_raw: '1', buy_usd: buyUsd, fetched_at: '', quote: { outAmount: String(Math.round(buyUsd * (1 - lossPct / 100) * 1e6)) }, no_route: false });
+const exitNone = (): ExitQuoteRecord => ({ token_amount_raw: '1', buy_usd: 500, fetched_at: '', quote: null, no_route: true, error: 'jupiter 400: No routes found' });
+const liq = (o: Partial<Parameters<typeof liquidityGate>[0]> & { quotes: any[] }) => liquidityGate({ decimals: 6, order_usd: 500, advertised_tvl_usd: 1e6, volume_24h_usd: 500_000, exit: exitOk(), ...o });
+
 describe('liquidity gate', () => {
   it('passes when the order is inside the 2% ceiling', () => {
-    const g = liquidityGate({ decimals: 6, order_usd: 500, quotes: ladder((u) => u / 50000), advertised_tvl_usd: 1e6 });
+    const g = liq({ quotes: ladder((u) => u / 50000) });
     expect(g.status).toBe('pass');
   });
   it('refuses oversize and returns the largest verified safe size', () => {
     // impact grows 1% per $1000
     const quotes = ladder((u) => u / 1000);
-    const g = liquidityGate({ decimals: 6, order_usd: 10000, quotes: quotes.filter((x) => x.usd_in <= 10000), advertised_tvl_usd: 50_000 });
+    const g = liq({ order_usd: 10000, quotes: quotes.filter((x) => x.usd_in <= 10000), advertised_tvl_usd: 50_000, volume_24h_usd: 50_000 });
     expect(g.status).toBe('refuse');
     expect(g.metrics.safe_max_usd_size).toBe(2000); // impact(2000)=2.0% is on the ceiling; impact(10000)=10%
+    expect(g.metrics.safe_max_is_lower_bound).toBe(true);
     expect(g.reasons).toEqual(['OVERSIZE_EXCEEDS_2PCT_CEILING']);
   });
   it('flags ghost TVL: huge advertised TVL, tiny executable depth', () => {
-    const g = liquidityGate({ decimals: 6, order_usd: 100, quotes: ladder((u) => u / 100).filter((x) => x.usd_in <= 500), advertised_tvl_usd: 5_000_000 });
+    const g = liq({ order_usd: 100, quotes: ladder((u) => u / 100).filter((x) => x.usd_in <= 500), advertised_tvl_usd: 5_000_000, volume_24h_usd: 5_000_000 });
     expect(g.status).toBe('veto');
     expect(g.reasons).toEqual(['GHOST_TVL']);
   });
-  it('does not call ghost when depth is capped at the ladder top', () => {
-    const g = liquidityGate({ decimals: 6, order_usd: 500, quotes: ladder(() => 0.01), advertised_tvl_usd: 500_000_000 });
+  it('REGRESSION: a capped ladder no longer skips the ghost check ($500M advertised, only $50k proven)', () => {
+    const g = liq({ quotes: ladder(() => 0.01), advertised_tvl_usd: 500_000_000, volume_24h_usd: 400_000_000 });
+    expect(g.status).toBe('veto');
+    expect(g.reasons).toContain('GHOST_TVL');
+    expect(g.metrics.ghost_ratio).toBeGreaterThan(policy.ghost.max_ratio);
+  });
+  it('the ghost probe: a quote at the TVL-implied size that stays inside the ceiling proves the depth', () => {
+    const probe = ghostProbeUsd(500_000_000)!;
+    expect(probe).toBeGreaterThan(50_000);
+    expect(probe).toBeLessThanOrEqual(policy.ghost_probe_cap_usd);
+    const g = liq({ quotes: [...ladder(() => 0.01), q(probe, 1.0001)], advertised_tvl_usd: 500_000_000, volume_24h_usd: 400_000_000 });
     expect(g.status).toBe('pass');
-    expect(g.metrics.safe_max_is_lower_bound_cap).toBe(true);
+    expect(g.metrics.ghost_ratio).toBeLessThan(policy.ghost.max_ratio);
+  });
+  it('when proving the depth would need a quote above the probe cap, the ghost check is reported as not testable, not guessed', () => {
+    expect(ghostProbeUsd(5_000_000_000)).toBeNull();
+    const g = liq({ quotes: ladder(() => 0.01), advertised_tvl_usd: 5_000_000_000, volume_24h_usd: 4_000_000_000 });
+    expect(g.metrics.ghost_ratio).toBeNull();
+    expect(String(g.metrics.ghost_check)).toMatch(/not testable/);
   });
   it('is unverifiable with no route', () => {
-    expect(liquidityGate({ decimals: 6, order_usd: 500, quotes: [{ usd_in: 10, fetched_at: '', quote: null }], advertised_tvl_usd: 1 }).status).toBe('unverifiable');
+    expect(liq({ quotes: [{ usd_in: 10, fetched_at: '', quote: null }], advertised_tvl_usd: 1 }).status).toBe('unverifiable');
   });
   it('unverifiable when no quote exists at the order size', () => {
-    expect(liquidityGate({ decimals: 6, order_usd: 777, quotes: ladder(() => 0), advertised_tvl_usd: 1e6 }).status).toBe('unverifiable');
+    expect(liq({ order_usd: 777, quotes: ladder(() => 0) }).status).toBe('unverifiable');
+  });
+  it('safe size reports how tight the bound is', () => {
+    const g = liq({ order_usd: 10000, quotes: [q(10, 1), q(2000, 1.0199), q(2050, 1.0205), q(10000, 1.1)], advertised_tvl_usd: 100_000, volume_24h_usd: 100_000 });
+    expect(g.metrics.safe_max_usd_size).toBe(2000);
+    expect(g.metrics.safe_max_precision_pct).toBe(2.5);
+  });
+});
+
+describe('exit liquidity (calibrated: 3 of 67 live tokens have no sell route; median round trip loss 2.3%)', () => {
+  it('VETOES a token that cannot be sold back, however deep the buy side looks', () => {
+    const g = liq({ quotes: ladder(() => 0.0), exit: exitNone() });
+    expect(g.status).toBe('veto');
+    expect(g.reasons).toEqual(['NO_EXIT_ROUTE']);
+    expect(g.explanation).toMatch(/buy it but not leave/);
+  });
+  it('vetoes a round-trip loss above the limit and passes below it', () => {
+    expect(liq({ quotes: ladder(() => 0.0), exit: exitOk(16) }).reasons).toEqual(['EXIT_LOSS_TOO_HIGH']);
+    expect(liq({ quotes: ladder(() => 0.0), exit: exitOk(14.9) }).status).toBe('pass');
+    expect(liq({ quotes: ladder(() => 0.0), exit: exitOk(policy.exit.max_roundtrip_loss_pct) }).status).toBe('pass'); // exactly at the limit passes
+  });
+  it('a missing sell quote fails closed in live mode', () => {
+    const g = liq({ quotes: ladder(() => 0.0), exit: null });
+    expect(g.status).toBe('unverifiable');
+  });
+  it('a capture from before the check existed is shown with an explicit caveat, not silently passed or failed', () => {
+    const g = liq({ quotes: ladder(() => 0.0), exit: null, exit_expected: false });
+    expect(g.status).toBe('pass');
+    expect(g.caveats).toContain('EXIT_NOT_RECORDED');
+  });
+});
+
+describe('dormant pool (calibrated: the three unsellable pools sit at 7,000x to 13,000x TVL/volume; the next highest is 100x)', () => {
+  it('vetoes huge TVL with almost no trading, with the numbers in the explanation', () => {
+    const g = liq({ quotes: ladder(() => 0.0), advertised_tvl_usd: 1_100_000_000, volume_24h_usd: 126_000, tx_24h: 12 });
+    expect(g.status).toBe('veto');
+    expect(g.reasons).toContain('DORMANT_POOL');
+    expect(g.explanation).toMatch(/12 trades/);
+  });
+  it('does not veto an active pool or a small one', () => {
+    expect(liq({ quotes: ladder(() => 0.0), advertised_tvl_usd: 4_000_000, volume_24h_usd: 400_000 }).status).toBe('pass'); // 10x, like Fartcoin
+    expect(liq({ quotes: ladder(() => 0.0), advertised_tvl_usd: 50_000, volume_24h_usd: 10 }).status).toBe('pass'); // below the TVL floor
+  });
+  it('zero volume with large TVL is dormant', () => {
+    expect(liq({ quotes: ladder(() => 0.0), advertised_tvl_usd: 300_000, volume_24h_usd: 0 }).reasons).toContain('DORMANT_POOL');
+  });
+});
+
+describe('Jupiter priceImpactPct', () => {
+  it('treats exactly 1 as unknown (it appears on every pool with no usable depth) and reads other values as a fraction', () => {
+    expect(jupiterImpactPct({ usd_in: 1, fetched_at: '', quote: { priceImpactPct: '1.0' } })).toBeNull();
+    expect(jupiterImpactPct({ usd_in: 1, fetched_at: '', quote: { priceImpactPct: '0.0454' } })).toBeCloseTo(4.54, 2);
+    expect(jupiterImpactPct({ usd_in: 1, fetched_at: '', quote: null })).toBeNull();
+  });
+});
+
+describe('identity gate: authorities and honeypot honesty', () => {
+  const base = { claimed_symbol: 'AAA', mint: 'M', collision: null };
+  const info = (o: Record<string, unknown>) => ({ symbol: 'AAA', coingecko_coin_id: null, is_honeypot: 'no', mint_authority: 'no', freeze_authority: 'no', ...o });
+  it('VETOES a live mint or freeze authority on a token CoinGecko does not list', () => {
+    const g = identityGate({ ...base, info: info({ mint_authority: 'yes' }) });
+    expect(g.status).toBe('veto');
+    expect(g.reasons).toEqual(['LIVE_AUTHORITY']);
+    expect(identityGate({ ...base, info: info({ freeze_authority: 'yes' }) }).reasons).toEqual(['LIVE_AUTHORITY']);
+  });
+  it('a live authority on a CoinGecko-listed asset is a visible caveat and says why it is normal', () => {
+    const g = identityGate({ ...base, info: info({ mint_authority: 'yes', freeze_authority: 'yes', coingecko_coin_id: 'tesla-xstock' }) });
+    expect(g.status).toBe('pass');
+    expect(g.caveats).toContain('ISSUER_AUTHORITY');
+    expect(g.explanation).toMatch(/mint and freeze authority is live/);
+    expect(g.explanation).toMatch(/tokenized stocks/);
+  });
+  it('unknown authority (null) is a caveat, never a silent pass', () => {
+    const g = identityGate({ ...base, info: info({ mint_authority: null }) });
+    expect(g.status).toBe('pass');
+    expect(g.caveats).toContain('AUTHORITY_UNKNOWN');
+  });
+  it('is_honeypot "unknown" is reported as unknown; "no" is not', () => {
+    expect(identityGate({ ...base, info: info({ is_honeypot: 'unknown' }) }).caveats).toContain('HONEYPOT_UNKNOWN');
+    expect(identityGate({ ...base, info: info({ is_honeypot: 'no' }) }).caveats).not.toContain('HONEYPOT_UNKNOWN');
+    expect(identityGate({ ...base, info: info({ is_honeypot: 'yes' }) }).reasons).toContain('HONEYPOT_FLAG');
   });
 });
 

@@ -1,5 +1,5 @@
 import { config, USDC_MINT } from '../core/config.js';
-import type { JupiterQuoteRecord, RecordedCall } from '../core/types.js';
+import type { ExitQuoteRecord, JupiterQuoteRecord, RecordedCall } from '../core/types.js';
 import { RateGate, TtlCache } from './cache.js';
 import type { EvidenceSource } from './types.js';
 
@@ -16,6 +16,7 @@ export function ttlFor(path: string): number {
 
 const cgCache = new TtlCache<RecordedCall>();
 const jupCache = new TtlCache<JupiterQuoteRecord>();
+const exitCache = new TtlCache<ExitQuoteRecord>();
 const rpcCache = new TtlCache<Record<string, string | null>>();
 const cgGate = new RateGate(config.cgRps);
 const jupGate = new RateGate(2);
@@ -75,6 +76,23 @@ export class LiveSource implements EvidenceSource {
         return { usd_in: usd, fetched_at, quote: body };
       } catch (e) {
         return { usd_in: usd, fetched_at: new Date().toISOString(), quote: null, error: `jupiter fetch failed: ${(e as Error).message}` };
+      }
+    });
+  }
+
+  async exitQuote(mint: string, rawAmount: string, buyUsd: number): Promise<ExitQuoteRecord> {
+    const url = `${config.jupiterBase}/quote?inputMint=${mint}&outputMint=${USDC_MINT}&amount=${rawAmount}&slippageBps=50&restrictIntermediateTokens=true`;
+    return exitCache.get(url, 15_000, async () => {
+      await jupGate.wait();
+      const base = { token_amount_raw: rawAmount, buy_usd: buyUsd, fetched_at: new Date().toISOString() };
+      try {
+        const { status, body } = await fetchJson(url, { headers: { accept: 'application/json' } }, 2);
+        const b = body as { error?: string; errorCode?: string; outAmount?: string };
+        if (status < 400 && !b.error && b.outAmount) return { ...base, quote: body, no_route: false };
+        const noRoute = status === 400 && (b.errorCode === 'COULD_NOT_FIND_ANY_ROUTE' || /no routes? found|could not find any route/i.test(String(b.error)));
+        return { ...base, quote: null, no_route: noRoute, error: `jupiter ${status}: ${JSON.stringify(body).slice(0, 200)}` };
+      } catch (e) {
+        return { ...base, quote: null, no_route: false, error: `jupiter fetch failed: ${(e as Error).message}` };
       }
     });
   }
