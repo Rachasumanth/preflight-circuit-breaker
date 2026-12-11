@@ -218,13 +218,16 @@ class Runner {
     if (maxTrades !== undefined && this.run.approved >= maxTrades) return `error: trade limit of ${maxTrades} reached for this run; call finish`;
     if (this.d.maxSubmissions !== undefined && this.submissions >= this.d.maxSubmissions) return `error: submission limit of ${this.d.maxSubmissions} reached for this run; call finish`;
     if (this.d.maxUsdPerTrade !== undefined && usd > this.d.maxUsdPerTrade) return `error: orders in this run may not exceed $${this.d.maxUsdPerTrade}; resubmit at that size or smaller`;
-    this.submissions++;
     const source = market.sourceFor(mint);
     if (!source) {
-      const m = 'This mint is not part of the available market data for this session.';
-      emit({ type: 'tool_result', name: 'submit_trade_intent', summary: m });
+      // A mint the model typed wrongly never reaches the data providers and does not use up a check. If the ticker matches
+      // a listed candidate, say which mint to use, so a one-character typo costs nothing.
+      const near = this.candidates.find((c) => normSym(c.symbol) === normSym(symbol));
+      const m = `This mint is not part of the available market data for this session.${near ? ` Did you mean ${near.symbol}, mint ${near.mint}? Copy the mint exactly from list_candidates.` : ' Use a mint exactly as shown by list_candidates.'}`;
+      emit({ type: 'tool_result', name: 'submit_trade_intent', summary: 'unknown mint rejected before any data was fetched' });
       return `error: ${m}`;
     }
+    this.submissions++;
     const sizes = market.allowedSizes(mint);
     if (sizes && !sizes.includes(usd)) return `error: for this captured snapshot, usd_size must be one of ${sizes.join(', ')}`;
     const prior = this.oversize.get(mint);

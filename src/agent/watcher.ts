@@ -101,8 +101,13 @@ const SKIP_MINTS = new Set(['So11111111111111111111111111111111111111112', 'EPjF
 /** Candidates for one run: a few trending pools and a few brand-new pools, read through the budgeted source. */
 export class WatcherMarket implements Market {
   readonly mode = 'live' as const;
+  /** Only mints that were shown to the agent can be checked: an LLM mistyping a 44-character address must not reach the providers. */
+  private listed = new Set<string>();
+  /** The list is fetched once per run: the fallback plan and the agent's list_candidates tool share it. */
+  private cached: Candidate[] | null = null;
   constructor(private src: BudgetedSource) {}
   async listCandidates(): Promise<Candidate[]> {
+    if (this.cached) return this.cached;
     const out: Candidate[] = [];
     const add = (body: any, note: string, take: number) => {
       const toks = new Map<string, any>(((body.included ?? []) as any[]).map((t) => [t.id, t.attributes]));
@@ -123,13 +128,15 @@ export class WatcherMarket implements Market {
     } catch (e) {
       if (out.length === 0) throw e; // trending alone is enough to run
     }
+    for (const c of out) this.listed.add(c.mint);
+    this.cached = out;
     return out;
   }
   async search() {
     return [] as Candidate[];
   }
-  sourceFor() {
-    return this.src;
+  sourceFor(mint: string) {
+    return this.listed.has(mint) ? this.src : null;
   }
   allowedSizes() {
     return null;

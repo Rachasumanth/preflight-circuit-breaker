@@ -194,3 +194,50 @@ describe('a run', () => {
     expect(s.spend_cap_lamports).toBe(500_000_000);
   });
 });
+
+describe('REGRESSION (live run 2026-12-11 09:04): the LLM dropped the last character of a 44-character mint', () => {
+  it('a mistyped mint never reaches the data providers, costs no check, and the model is told the right mint', async () => {
+    const seen: string[] = [];
+    let n = 0;
+    const typo: Llm = {
+      model: 'm',
+      chat: async (messages) => {
+        n++;
+        if (n === 1) return { content: null, tool_calls: [{ id: 'l', type: 'function', function: { name: 'list_candidates', arguments: '{}' } }] };
+        if (n === 2) return { content: null, tool_calls: [{ id: 's1', type: 'function', function: { name: 'submit_trade_intent', arguments: JSON.stringify({ mint: MINT.slice(0, -1), symbol: 'BONK', usd_size: 10, rationale: 'x' }) } }] };
+        const last = [...messages].reverse().find((m) => m.role === 'tool');
+        seen.push(String(last?.content));
+        return { content: 'done', tool_calls: [] };
+      },
+    };
+    const store = new EvidenceStore(':memory:');
+    const src = listingSource();
+    const cgCalls: string[] = [];
+    const orig = src.cg.bind(src);
+    src.cg = async (path, q) => { cgCalls.push(path); return orig(path, q); };
+    const w = new Watcher({ store, breaker: fakeSettleBreaker(store, true), llm: typo, signerLamports: async () => 10e9, makeSource: () => src, now: () => T0 }, opts({ maxSubmissions: 1 }));
+    await w.tick();
+    const r = store.listAutoRuns()[0];
+    expect(r.trades).toHaveLength(0); // nothing was checked or approved
+    expect(cgCalls.some((p) => p.includes(MINT.slice(0, -1)))).toBe(false); // the typo never hit CoinGecko
+    expect(seen[0]).toContain(`Did you mean BONK, mint ${MINT}`); // the model is told the correct mint
+    expect(store.listAutoRuns()[0].calls!.coingecko).toBeLessThanOrEqual(2); // only the two listing calls were spent
+  });
+  it('the real mint is accepted after the correction and does count as a check', async () => {
+    let n = 0;
+    const ok: Llm = {
+      model: 'm',
+      chat: async () => {
+        n++;
+        if (n === 1) return { content: null, tool_calls: [{ id: 'l', type: 'function', function: { name: 'list_candidates', arguments: '{}' } }] };
+        if (n === 2) return { content: null, tool_calls: [{ id: 's1', type: 'function', function: { name: 'submit_trade_intent', arguments: JSON.stringify({ mint: MINT.slice(0, -1), symbol: 'BONK', usd_size: 10, rationale: 'x' }) } }] };
+        if (n === 3) return { content: null, tool_calls: [{ id: 's2', type: 'function', function: { name: 'submit_trade_intent', arguments: JSON.stringify({ mint: MINT, symbol: 'BONK', usd_size: 10, rationale: 'x' }) } }] };
+        return { content: 'done', tool_calls: [] };
+      },
+    };
+    const { w, store } = mk({ maxSubmissions: 1 }, { llm: ok });
+    await w.tick();
+    expect(store.listAutoRuns()[0].trades).toHaveLength(1); // the typo did not use the single allowed check
+    expect(store.listAutoRuns()[0].trades[0].verdict).toBe('APPROVED');
+  });
+});
