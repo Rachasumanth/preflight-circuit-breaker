@@ -88,6 +88,12 @@ npm start                     # http://127.0.0.1:8080
 
 The LLM is any OpenAI-compatible endpoint (Groq by default). For devnet settlement the signer needs devnet SOL: the public faucet is closed, so request it for the signer address at <https://faucet.solana.com>. Until then verdicts work and settlement is skipped, which the trace says explicitly.
 
+## It also runs on its own
+
+On the deployed server an agent works without anyone clicking anything. Every 30 minutes it screens CoinGecko's trending and brand-new Solana pools, an LLM agent picks a few, the Circuit Breaker checks each one, and approvals settle on devnet with a small notional (orders capped at $100). The **Autonomous runs** feed on the live page lists every run with its verdicts and evidence links, and states whether the LLM or the scripted fallback decided. If Groq is rate limited the run falls back to the labelled scripted planner.
+
+It cannot run away: the limits are enforced in code and tested (`tests/watcher.test.ts`): one run at a time, per-run budgets for CoinGecko, Jupiter and RPC calls, at most 6 checks and 2 approvals per run, 60 settlements a day, a 0.5 SOL total spend cap, a signer balance floor, exponential back-off after failures, a run timeout, and schedule state stored in SQLite so a restart does not double-run. It is on only when `NODE_ENV=production` (or `WATCHER_ENABLED=1`). Try one cycle by hand with `npm run watch:once`.
+
 ## Use it as an API
 
 ```bash

@@ -24,3 +24,6 @@ Node 22.5 or newer, `npm ci`, copy `.env` and `keys/` (see `.env.example`), run 
 
 ## Settlement cap defaults
 Devnet: $50,000 per order (the transfer is a demo notional to our own vault, `DEMO_LAMPORTS_PER_USD`=100). Mainnet: $2. Override with `MAX_SETTLEMENT_USD`. `/api/preflight` can settle only with `PFCB_ADMIN_TOKEN`.
+
+## Autonomous watcher
+Starts with the server when `NODE_ENV=production` (the systemd unit sets it); `WATCHER_ENABLED=0` turns it off, `WATCHER_INTERVAL_MIN` changes the interval. State is in the SQLite database (`auto_runs`), so a redeploy keeps the schedule. Status: `GET /api/auto/status`; runs: `GET /api/auto/runs`. Devnet spend is capped at 0.5 SOL and the watcher will not run if the signer holds under 2 SOL.
