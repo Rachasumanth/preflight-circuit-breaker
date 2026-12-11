@@ -15,8 +15,8 @@ export const policy = {
   bisect: { max_steps: 5, rel_tol: 0.02, abs_tol_usd: 50 },
   /** When every ladder quote is inside the ceiling, test the TVL-implied depth directly with one quote (capped here). */
   ghost_probe_cap_usd: 2_000_000,
-  /** Exit liquidity: the tokens a buy receives must be sellable back to USDC. Calibrated on 67 live tokens: median round-trip loss 2.3% at $500, worst sellable 17.3%. */
-  exit: { probe_usd: 500, max_roundtrip_loss_pct: 15 },
+  /** Exit liquidity: the tokens a buy receives must be sellable back to USDC. Calibrated on 67 live tokens: median round-trip loss 2.3% at $500, worst sellable 17.3% (a $17k-TVL pool where $500 is 3% of the pool). */
+  exit: { probe_usd: 500, max_roundtrip_loss_pct: 25 },
   /** Advertised TVL with almost no trading is not live liquidity. Calibration: 3 pools sit at 7,000x to 13,000x TVL/24h volume, the next highest is 100x. */
   dormant: { min_tvl_usd: 100_000, max_tvl_to_volume: 500 },
   holders: { top1_max_pct: 35, top10_max_pct: 70, max_age_s: 3600, min_holders: 5 },

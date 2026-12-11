@@ -72,3 +72,29 @@ Limits: one snapshot on a Thursday afternoon UTC; 45 tokens. Thresholds are poli
 | JIMMY | REFUSED_OVERSIZE | 5.7 | 24.5 | $133,389 | $335 | 4.06 | 1.93 |
 | QI | APPROVED | 3.5 | 20.0 | $145,534 | $500 | 2.97 | 0.14 |
 | SKHY | APPROVED | 3.4 | 11.4 | $2,654,712 | $50,000 | - | 0.33 |
+
+
+## Policy v1.1 calibration: exit liquidity, dormant pools, authorities (2026-12-11)
+
+Raw data: `fixtures/calibration-exit-20261211.json` (regenerate with `npx tsx scripts/calibrate-exit.ts`). Sample: 67 Solana tokens (the curated universe, the five incident tokens, and tokens from CoinGecko trending pools pages 1 to 3), measured once on a Friday morning UTC.
+
+| Measurement | Result |
+|---|---|
+| Tokens that cannot be sold back to USDC (Jupiter: no route) | **3 of 67**: XAUT, USDA, drooling |
+| Round-trip loss at $500 for the 64 sellable tokens | min -0.01%, median 2.26%, 90th percentile 8.38%, max 17.25% |
+| TVL / 24h volume, all 67 tokens with volume | median 0.8, 90th percentile 9.2, max 13411 |
+| Highest TVL / volume | USDA 13411x, drooling 8800x, XAUT 7053x, YZY 100x |
+| Live mint or freeze authority | 8 tokens, **all** with a CoinGecko coin listing (TSLAx, NVDAx, AAPLx, WETH, SPCX, ZEC, JLP, SPCXx); 0 of the 15 unlisted tokens had one |
+| CoinGecko `is_honeypot` values seen | unknown |
+
+Thresholds chosen from this data:
+
+| Parameter | Value | Reason |
+|---|---|---|
+| Exit route | no route is a veto | Only the three pools that were also dormant and one-sided had none. |
+| Round-trip loss | veto above 25% at $500 | Sellable tokens lose a median of 2.3%, a 90th percentile of 8.4% and at most 17.3%. The two worst (17.3% and 15.5%) are pools with only $17.6k and $12.5k of TVL, where $500 is 3 to 4% of the whole pool: ordinary slippage, not a trap. An earlier draft of this table set the limit at 15% and wrongly said it sat above every sellable token; it would have vetoed those two. 25% leaves 7.7 points over the worst observed token. The main exit signal is "no route"; this limit only catches severe cases. |
+| TVL / 24h volume | veto at 500x or more (TVL of $100k or more) | The three dormant pools sit at 7,000x to 13,000x. The next highest token is about 100x and has 11,227 trades. |
+| Authorities | veto on a live authority for unlisted tokens; a note for listed ones | All eight live authorities are on listed assets such as tokenized stocks, WETH, ZEC and JLP. A blanket veto would have rejected WETH. |
+| Jupiter `priceImpactPct` | recorded, never a gate | It is exactly `1.0` on every unsellable pool (a sentinel), and where real it is about 3x our own measured impact. |
+
+Limits: one snapshot, 67 tokens. The 25% round-trip limit is a policy choice with a 7.7-point margin over the worst sellable token (17.3%). A token with a higher legitimate round-trip cost would be vetoed.

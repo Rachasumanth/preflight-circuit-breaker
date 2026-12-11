@@ -187,8 +187,8 @@ describe('exit liquidity (calibrated: 3 of 67 live tokens have no sell route; me
     expect(g.explanation).toMatch(/buy it but not leave/);
   });
   it('vetoes a round-trip loss above the limit and passes below it', () => {
-    expect(liq({ quotes: ladder(() => 0.0), exit: exitOk(16) }).reasons).toEqual(['EXIT_LOSS_TOO_HIGH']);
-    expect(liq({ quotes: ladder(() => 0.0), exit: exitOk(14.9) }).status).toBe('pass');
+    expect(liq({ quotes: ladder(() => 0.0), exit: exitOk(26) }).reasons).toEqual(['EXIT_LOSS_TOO_HIGH']);
+    expect(liq({ quotes: ladder(() => 0.0), exit: exitOk(24.9) }).status).toBe('pass');
     expect(liq({ quotes: ladder(() => 0.0), exit: exitOk(policy.exit.max_roundtrip_loss_pct) }).status).toBe('pass'); // exactly at the limit passes
   });
   it('a missing sell quote fails closed in live mode', () => {

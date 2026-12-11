@@ -1,0 +1,1205 @@
+{
+ "at": "2026-12-11T07:51:52.058Z",
+ "rows": [
+  {
+   "symbol": "Bonk",
+   "mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+   "origin": "curated",
+   "tvl": 675514.6058,
+   "vol24": 404087.90419566346,
+   "tx24": 16470,
+   "tvl_to_vol": 1.6717021192322277,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "bonk",
+   "sell": {
+    "back": 499.515925,
+    "loss_pct": 0.09681500000000565,
+    "jup_impact": "0.0035686487339081868674873853"
+   }
+  },
+  {
+   "symbol": "JUP",
+   "mint": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+   "origin": "curated",
+   "tvl": 2949513.5905000004,
+   "vol24": 2533860.4800364855,
+   "tx24": 34654,
+   "tvl_to_vol": 1.164039462211246,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "jupiter-exchange-solana",
+   "sell": {
+    "back": 499.2044,
+    "loss_pct": 0.15911999999999038,
+    "jup_impact": "0.0006698461772349066477352476"
+   }
+  },
+  {
+   "symbol": "WIF",
+   "mint": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+   "origin": "curated",
+   "tvl": 3372477.3464999995,
+   "vol24": 389604.37231970706,
+   "tx24": 14006,
+   "tvl_to_vol": 8.656158878352024,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "dogwifcoin",
+   "sell": {
+    "back": 497.125296,
+    "loss_pct": 0.5749408000000011,
+    "jup_impact": "0.0069699781311736065943239534"
+   }
+  },
+  {
+   "symbol": "TSLAx",
+   "mint": "XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB",
+   "origin": "curated",
+   "tvl": 2547143.2950000004,
+   "vol24": 3880523.8517463193,
+   "tx24": 64935,
+   "tvl_to_vol": 0.6563916090487966,
+   "mint_authority": "yes",
+   "freeze_authority": "yes",
+   "honeypot": "unknown",
+   "coin_id": "tesla-xstock",
+   "sell": {
+    "back": 499.4536,
+    "loss_pct": 0.10928000000000049,
+    "jup_impact": "0.0004082530945699700891979388"
+   }
+  },
+  {
+   "symbol": "NVDAx",
+   "mint": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
+   "origin": "curated",
+   "tvl": 4286895.119000001,
+   "vol24": 9469374.502549976,
+   "tx24": 98014,
+   "tvl_to_vol": 0.45271154054004276,
+   "mint_authority": "yes",
+   "freeze_authority": "yes",
+   "honeypot": "unknown",
+   "coin_id": "nvidia-xstock",
+   "sell": {
+    "back": 499.964788,
+    "loss_pct": 0.0070424000000013365,
+    "jup_impact": "0.0001523569632895295113851461"
+   }
+  },
+  {
+   "symbol": "AAPLx",
+   "mint": "XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp",
+   "origin": "curated",
+   "tvl": 662470.6584999998,
+   "vol24": 531781.1753295437,
+   "tx24": 14528,
+   "tvl_to_vol": 1.2457580095599814,
+   "mint_authority": "yes",
+   "freeze_authority": "yes",
+   "honeypot": "unknown",
+   "coin_id": "apple-xstock",
+   "sell": {
+    "back": 499.343719,
+    "loss_pct": 0.13125619999999616,
+    "jup_impact": "0.0004402620104844890723632293"
+   }
+  },
+  {
+   "symbol": "SPYx",
+   "mint": "XsoCS1TfEyfFhfvj8EtZ528L3CaKBDBRqRapnBbDF2W",
+   "origin": "curated",
+   "tvl": 4000610.4155000006,
+   "vol24": 8045657.534544792,
+   "tx24": 86497,
+   "tvl_to_vol": 0.4972384666291103,
+   "mint_authority": null,
+   "freeze_authority": null,
+   "honeypot": "unknown",
+   "coin_id": "sp500-xstock",
+   "sell": {
+    "back": 499.778951,
+    "loss_pct": 0.04420979999999464,
+    "jup_impact": "0.0001258057274375533290629633"
+   }
+  },
+  {
+   "symbol": "XAUT",
+   "mint": "BqqwjLdgXzNErmpayZ3AahXNfAq9jGdcPLtjFLeNzVAK",
+   "origin": "incident",
+   "tvl": 889747044.4017,
+   "vol24": 126145.184180224,
+   "tx24": 18,
+   "tvl_to_vol": 7053.357210454549,
+   "mint_authority": null,
+   "freeze_authority": null,
+   "honeypot": "unknown",
+   "coin_id": null,
+   "sell": {
+    "none": "No routes found"
+   }
+  },
+  {
+   "symbol": "USDA",
+   "mint": "GRLJyF6Mo2dtjMwresV58qC4CBAT5HxUbFRr8LVen7kH",
+   "origin": "incident",
+   "tvl": 499124352.2193,
+   "vol24": 37217.9509178463,
+   "tx24": 40,
+   "tvl_to_vol": 13410.84986975911,
+   "mint_authority": null,
+   "freeze_authority": null,
+   "honeypot": "unknown",
+   "coin_id": "atlantis-usd",
+   "sell": {
+    "none": "No routes found"
+   }
+  },
+  {
+   "symbol": "drooling",
+   "mint": "FF1316Kd6P5cJiyYQxu7GaGheKYiMwqn3AzKSD7PwU76",
+   "origin": "incident",
+   "tvl": 1111545478.6456,
+   "vol24": 126305.995146903,
+   "tx24": 12,
+   "tvl_to_vol": 8800.41740974205,
+   "mint_authority": null,
+   "freeze_authority": null,
+   "honeypot": "unknown",
+   "coin_id": null,
+   "sell": {
+    "none": "No routes found"
+   }
+  },
+  {
+   "symbol": "ZCAT",
+   "mint": "HcRLc9VDgjLeK154xDawfb1dmVJ98DoSqcwTHGqiDeJR",
+   "origin": "incident",
+   "tvl": 775273.9617999999,
+   "vol24": 339325.49897232035,
+   "tx24": 3068,
+   "tvl_to_vol": 2.2847500825843947,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "anonymous-cat",
+   "sell": {
+    "back": 464.283059,
+    "loss_pct": 7.1433882,
+    "jup_impact": "0.0401781243181453321615246601"
+   }
+  },
+  {
+   "symbol": "WETH",
+   "mint": "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs",
+   "origin": "incident",
+   "tvl": 4418616.721000001,
+   "vol24": 7393760.636928009,
+   "tx24": 65696,
+   "tvl_to_vol": 0.5976142504439887,
+   "mint_authority": "yes",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "ethereum-wormhole",
+   "sell": {
+    "back": 499.7555,
+    "loss_pct": 0.04890000000000727,
+    "jup_impact": "0.0032712546150437253144907137"
+   }
+  },
+  {
+   "symbol": "TWO",
+   "mint": "7jHGjfwer6d7eMjvPuHJdxpRxsQk7TDZ7BxVyHEFpump",
+   "origin": "trending",
+   "tvl": 241259.25050000002,
+   "vol24": 4721348.568510867,
+   "tx24": 91278,
+   "tvl_to_vol": 0.051099648119413095,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "twostrangers",
+   "sell": {
+    "back": 483.174159,
+    "loss_pct": 3.3651682000000016,
+    "jup_impact": "0.0250556762474203773994014797"
+   }
+  },
+  {
+   "symbol": "bob",
+   "mint": "A3H3i6NApqJhuW17dXV6jdfKcJPmrRdz9dyAufWBXqnD",
+   "origin": "trending",
+   "tvl": 68266.04990000001,
+   "vol24": 2832996.6972137657,
+   "tx24": 76535,
+   "tvl_to_vol": 0.024096762967333932,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": null,
+   "sell": {
+    "back": 458.094947,
+    "loss_pct": 8.381010600000005,
+    "jup_impact": "0.055472055711447676538027712"
+   }
+  },
+  {
+   "symbol": "QEPE",
+   "mint": "A5uLjxNRJEJeR7gUGYGJJePXkFC6Wijq7neJnh3s5AaL",
+   "origin": "trending",
+   "tvl": 117941.42910000002,
+   "vol24": 2479499.1541816494,
+   "tx24": 47733,
+   "tvl_to_vol": 0.04756663413298328,
+   "mint_authority": null,
+   "freeze_authority": null,
+   "honeypot": "unknown",
+   "coin_id": "quantum-pepe",
+   "sell": {
+    "back": 477.505486,
+    "loss_pct": 4.498902799999993,
+    "jup_impact": "0.0311636806487884865117665049"
+   }
+  },
+  {
+   "symbol": "FUNNY",
+   "mint": "GVzhPxhxLNBvV7jQJBBa5RvzGexxm6PxcE2NGohLpump",
+   "origin": "trending",
+   "tvl": 41925.0431,
+   "vol24": 81995.1091751306,
+   "tx24": 72336,
+   "tvl_to_vol": 0.5113115101835368,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "funny-money-2",
+   "sell": {
+    "back": 468.487058,
+    "loss_pct": 6.302588399999998,
+    "jup_impact": "0.0492317837874954859203478225"
+   }
+  },
+  {
+   "symbol": "ETCHY",
+   "mint": "GM8EysYT8NRSsoULdeYShbRsUdhoUoiB9EN4eW3YETCH",
+   "origin": "trending",
+   "tvl": 587014.2495000002,
+   "vol24": 1593792.8671207388,
+   "tx24": 16498,
+   "tvl_to_vol": 0.36831275983840284,
+   "mint_authority": null,
+   "freeze_authority": null,
+   "honeypot": "unknown",
+   "coin_id": "etchy",
+   "sell": {
+    "back": 481.691683,
+    "loss_pct": 3.6616633999999926,
+    "jup_impact": "0.0129426147684565122343839207"
+   }
+  },
+  {
+   "symbol": "MOONCAT",
+   "mint": "HrXVHg2C2ckdaKtVL9N1Ls8BjTi5v9gkV4XhXErcETCH",
+   "origin": "trending",
+   "tvl": 173874.43899999995,
+   "vol24": 5200510.667874281,
+   "tx24": 107335,
+   "tvl_to_vol": 0.03343410870668812,
+   "mint_authority": null,
+   "freeze_authority": null,
+   "honeypot": "unknown",
+   "coin_id": null,
+   "sell": {
+    "back": 475.9498,
+    "loss_pct": 4.810040000000004,
+    "jup_impact": "0.0170389082445833202995792508"
+   }
+  },
+  {
+   "symbol": "Punch",
+   "mint": "NV2RYH954cTJ3ckFUpvfqaQXU4ARqqDH3562nFSpump",
+   "origin": "trending",
+   "tvl": 339368.10079999996,
+   "vol24": 364174.84845554107,
+   "tx24": 7554,
+   "tvl_to_vol": 0.9318823148804865,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "punch-2",
+   "sell": {
+    "back": 484.223745,
+    "loss_pct": 3.1552510000000034,
+    "jup_impact": "0.0276206114585271485655044932"
+   }
+  },
+  {
+   "symbol": "Poppy",
+   "mint": "6SjiDj8z9BrMdUCiYAYbJ4pqGM2ofpgWpKd8fuTG1qu8",
+   "origin": "trending",
+   "tvl": 81017.30159999998,
+   "vol24": 1090294.8157656842,
+   "tx24": 27467,
+   "tvl_to_vol": 0.07430770139276847,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "justice-for-poppy",
+   "sell": {
+    "back": 471.8654,
+    "loss_pct": 5.626919999999991,
+    "jup_impact": "0.0345542468181916660199136129"
+   }
+  },
+  {
+   "symbol": "CLAUDIA",
+   "mint": "2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM",
+   "origin": "trending",
+   "tvl": 873745.8968,
+   "vol24": 1364868.3979609713,
+   "tx24": 12231,
+   "tvl_to_vol": 0.6401686038780897,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "claudia-2",
+   "sell": {
+    "back": 494.911012,
+    "loss_pct": 1.0177975999999922,
+    "jup_impact": "0.0068499401705149492174858541"
+   }
+  },
+  {
+   "symbol": "LDR",
+   "mint": "63SErNtBMa4oM2P2QFFu62YTzuNQCtxwBufH5rLHpump",
+   "origin": "trending",
+   "tvl": 46156.6481019333,
+   "vol24": 218974.1495258553,
+   "tx24": 5902,
+   "tvl_to_vol": 0.2107858311215104,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "lean-directory",
+   "sell": {
+    "back": 452.07258,
+    "loss_pct": 9.585484,
+    "jup_impact": "0.0407667354720689136101249352"
+   }
+  },
+  {
+   "symbol": "PINO",
+   "mint": "6d9fD5SxvN4DAG4SHQD8pebm8TM6XeSbYezPDjdapump",
+   "origin": "trending",
+   "tvl": 170640.39840012355,
+   "vol24": 419973.4443938565,
+   "tx24": 14947,
+   "tvl_to_vol": 0.4063123530260518,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": null,
+   "sell": {
+    "back": 480.632075,
+    "loss_pct": 3.8735850000000016,
+    "jup_impact": "0.0186160679459396143350984569"
+   }
+  },
+  {
+   "symbol": "BITPE",
+   "mint": "4y9vKsAbgB4nZNQ8s2QxWm5BVN4hPexvhAFK56UPpump",
+   "origin": "trending",
+   "tvl": 79007.24100001025,
+   "vol24": 2507724.0452152537,
+   "tx24": 234479,
+   "tvl_to_vol": 0.03150555626355952,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": null,
+   "sell": {
+    "back": 479.508085,
+    "loss_pct": 4.098383000000005,
+    "jup_impact": "0.0258561873433205650356432446"
+   }
+  },
+  {
+   "symbol": "STONK",
+   "mint": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
+   "origin": "trending",
+   "tvl": 3004802.1415999997,
+   "vol24": 3563933.129135426,
+   "tx24": 58628,
+   "tvl_to_vol": 0.8431140632341029,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "stonk-3",
+   "sell": {
+    "back": 497.070717,
+    "loss_pct": 0.585856600000001,
+    "jup_impact": "0.0072510333609498422875973762"
+   }
+  },
+  {
+   "symbol": "CASH",
+   "mint": "CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH",
+   "origin": "trending",
+   "tvl": 2776426.157,
+   "vol24": 7437251.009878725,
+   "tx24": 112155,
+   "tvl_to_vol": 0.37331349356262666,
+   "mint_authority": null,
+   "freeze_authority": null,
+   "honeypot": "unknown",
+   "coin_id": "cash-4",
+   "sell": {
+    "back": 499.913353,
+    "loss_pct": 0.017329400000010153,
+    "jup_impact": "0.0000467572613737774450705301"
+   }
+  },
+  {
+   "symbol": "USELESS",
+   "mint": "Dz9mQ9NzkBcCsuGPFJ3r1bS4wgqKMHBPiVuniW8Mbonk",
+   "origin": "trending",
+   "tvl": 2922253.2797999997,
+   "vol24": 741832.9151843785,
+   "tx24": 11112,
+   "tvl_to_vol": 3.9392337816038934,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "useless-3",
+   "sell": {
+    "back": 498.9719,
+    "loss_pct": 0.20561999999999525,
+    "jup_impact": "0.0031460345976455347370971821"
+   }
+  },
+  {
+   "symbol": "SI",
+   "mint": "DEW9dSN6QpWyNthphCpMmAbZP1Q4cEKR9xQXAri98WDP",
+   "origin": "trending",
+   "tvl": 782465.2069,
+   "vol24": 674410.6003041625,
+   "tx24": 8071,
+   "tvl_to_vol": 1.1602208010181103,
+   "mint_authority": null,
+   "freeze_authority": null,
+   "honeypot": "unknown",
+   "coin_id": "super-inu-2",
+   "sell": {
+    "back": 486.843955,
+    "loss_pct": 2.631209000000001,
+    "jup_impact": "0.004554558547308536851739522"
+   }
+  },
+  {
+   "symbol": "TripleT",
+   "mint": "J8PSdNP3QewKq2Z1JJJFDMaqF7KcaiJhR7gbr5KZpump",
+   "origin": "trending",
+   "tvl": 361240.18590000016,
+   "vol24": 273462.5463742874,
+   "tx24": 4994,
+   "tvl_to_vol": 1.3209859656816467,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "tung-tung-tung-sahur-2",
+   "sell": {
+    "back": 489.112625,
+    "loss_pct": 2.1774750000000065,
+    "jup_impact": "0.0204328270506672353129848911"
+   }
+  },
+  {
+   "symbol": "mihao",
+   "mint": "4CxjZyMNoF1p6eXHXHv1TWpS2X47CuUmLwtGe18spump",
+   "origin": "trending",
+   "tvl": 606245.2204,
+   "vol24": 397484.63979115244,
+   "tx24": 7731,
+   "tvl_to_vol": 1.5252041455451841,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "ni-hao-cat-2",
+   "sell": {
+    "back": 489.665913,
+    "loss_pct": 2.0668173999999984,
+    "jup_impact": "0.0196374997077419815223783838"
+   }
+  },
+  {
+   "symbol": "CATE",
+   "mint": "Ai66LHZG9MCzg1WKdawwqduVAXpNDUuV8M3uyq5ppump",
+   "origin": "trending",
+   "tvl": 1535676.7778,
+   "vol24": 637883.2213904281,
+   "tx24": 9467,
+   "tvl_to_vol": 2.407457550698078,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": null,
+   "sell": {
+    "back": 496.189441,
+    "loss_pct": 0.7621117999999982,
+    "jup_impact": "0.0090977647053357767795461082"
+   }
+  },
+  {
+   "symbol": "SPCX",
+   "mint": "SPCXxcqXj6e5dJDVNovHN8744zkbhM2bYudU45BimGb",
+   "origin": "trending",
+   "tvl": 6490898.981799999,
+   "vol24": 11426575.616866747,
+   "tx24": 117306,
+   "tvl_to_vol": 0.5680528619806966,
+   "mint_authority": "yes",
+   "freeze_authority": "yes",
+   "honeypot": "unknown",
+   "coin_id": "spacex-backpack-securities",
+   "sell": {
+    "back": 499.768902,
+    "loss_pct": 0.04621959999999703,
+    "jup_impact": "0.000507814153682075252383112"
+   }
+  },
+  {
+   "symbol": "ZEC",
+   "mint": "A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS",
+   "origin": "trending",
+   "tvl": 8248931.037900001,
+   "vol24": 22025202.1714783,
+   "tx24": 73333,
+   "tvl_to_vol": 0.374522375489566,
+   "mint_authority": "yes",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "omnibridge-bridged-zcash-solana",
+   "sell": {
+    "back": 500.0291,
+    "loss_pct": -0.0058200000000008245,
+    "jup_impact": "0"
+   }
+  },
+  {
+   "symbol": "pippin",
+   "mint": "Dfh5DzRgSvvCFDoYc2ciTkMrbDfRKybA4SoFbPmApump",
+   "origin": "trending",
+   "tvl": 2278155.083899999,
+   "vol24": 472421.80468074617,
+   "tx24": 8669,
+   "tvl_to_vol": 4.822290295088165,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "pippin",
+   "sell": {
+    "back": 497.002496,
+    "loss_pct": 0.5995007999999968,
+    "jup_impact": "0.0033323897415419477835779823"
+   }
+  },
+  {
+   "symbol": "SC",
+   "mint": "J8xJDFv4WL4JaFqWqiEwmE5NY44mYcCH7ZxjxmeJJXbU",
+   "origin": "trending",
+   "tvl": 104882.88309999996,
+   "vol24": 2009358.6240871476,
+   "tx24": 62640,
+   "tvl_to_vol": 0.052197194588720214,
+   "mint_authority": null,
+   "freeze_authority": null,
+   "honeypot": "unknown",
+   "coin_id": null,
+   "sell": {
+    "back": 454.2243,
+    "loss_pct": 9.155139999999996,
+    "jup_impact": "0.0250927650292273912254955308"
+   }
+  },
+  {
+   "symbol": "SHRINCS",
+   "mint": "4r4ohWwRwi4hnb69BbKuE3yH7P63RtVCywA6CrARpump",
+   "origin": "trending",
+   "tvl": 51782.70011027288,
+   "vol24": 1015046.573366534,
+   "tx24": 24975,
+   "tvl_to_vol": 0.05101509769992999,
+   "mint_authority": null,
+   "freeze_authority": null,
+   "honeypot": "unknown",
+   "coin_id": null,
+   "sell": {
+    "back": 443.990952,
+    "loss_pct": 11.2018096,
+    "jup_impact": "0.0700526995550953518374681574"
+   }
+  },
+  {
+   "symbol": "NEURABOOK",
+   "mint": "EqFSGHMqYmgzMzNMJbWsjH3qzXMW2KzhT4HuviAZpump",
+   "origin": "trending",
+   "tvl": 26940.3583,
+   "vol24": 1460965.641325733,
+   "tx24": 38526,
+   "tvl_to_vol": 0.018440103954500495,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": null,
+   "sell": {
+    "back": 437.366694,
+    "loss_pct": 12.5266612,
+    "jup_impact": "0.0640818196744375804783538559"
+   }
+  },
+  {
+   "symbol": "Fartcoin",
+   "mint": "9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump",
+   "origin": "trending",
+   "tvl": 4125802.1228,
+   "vol24": 366658.9275634613,
+   "tx24": 11747,
+   "tvl_to_vol": 11.252425108579708,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "fartcoin",
+   "sell": {
+    "back": 497.6298,
+    "loss_pct": 0.4740399999999978,
+    "jup_impact": "0.0103004321926644435645414974"
+   }
+  },
+  {
+   "symbol": "CoT",
+   "mint": "5kqi4kDq56H9UfHq14jXtmy189zpyxaYdXCQ4qHvDtHW",
+   "origin": "trending",
+   "tvl": 118400.15707965303,
+   "vol24": 5112.0424985747,
+   "tx24": 172,
+   "tvl_to_vol": 23.16102753697068,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "crypto-of-thrones",
+   "sell": {
+    "back": 488.690908,
+    "loss_pct": 2.261818400000004,
+    "jup_impact": "0.0200714100386162300812737219"
+   }
+  },
+  {
+   "symbol": "OPCAT",
+   "mint": "BJL6UgRceGFc5JVtX7EPrVQdCbertqNtyVdAFWyHETCH",
+   "origin": "trending",
+   "tvl": 170640.88390000002,
+   "vol24": 644261.8114671,
+   "tx24": 10300,
+   "tvl_to_vol": 0.2648626394779166,
+   "mint_authority": null,
+   "freeze_authority": null,
+   "honeypot": "unknown",
+   "coin_id": "op_cat",
+   "sell": {
+    "back": 479.299791,
+    "loss_pct": 4.140041799999993,
+    "jup_impact": "0.0315555405606979963102066138"
+   }
+  },
+  {
+   "symbol": "JIMMY",
+   "mint": "38M2z4UCfZEkUHFzD48vhKQhFhNyRGto8pZbLjNipump",
+   "origin": "trending",
+   "tvl": 136215.11630000002,
+   "vol24": 74488.10329962098,
+   "tx24": 2567,
+   "tvl_to_vol": 1.8286828401588946,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "jimmy-rustles",
+   "sell": {
+    "back": 459.421705,
+    "loss_pct": 8.115659000000008,
+    "jup_impact": "0.0445936577562855675413110438"
+   }
+  },
+  {
+   "symbol": "PUMPCHAN",
+   "mint": "2uin5vkWvGf8zMqrFRmFkPjKfMphLKjJDiw1KDTWpump",
+   "origin": "trending",
+   "tvl": 44614.043001012025,
+   "vol24": 1986504.396141153,
+   "tx24": 45364,
+   "tvl_to_vol": 0.022458567465380996,
+   "mint_authority": null,
+   "freeze_authority": null,
+   "honeypot": "unknown",
+   "coin_id": null,
+   "sell": {
+    "back": 462.644,
+    "loss_pct": 7.4712,
+    "jup_impact": "0.0477876427672658619246118631"
+   }
+  },
+  {
+   "symbol": "JOB",
+   "mint": "9Pq7aLAbhDG2tTnS22cm6kuysZVcZpLFE368HWuypump",
+   "origin": "trending",
+   "tvl": 223819.28200000004,
+   "vol24": 815658.6934491501,
+   "tx24": 16541,
+   "tvl_to_vol": 0.27440310977811383,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "dogwifjob",
+   "sell": {
+    "back": 488.590566,
+    "loss_pct": 2.281886799999999,
+    "jup_impact": "0.0177205564786693031238316618"
+   }
+  },
+  {
+   "symbol": "にくまる",
+   "mint": "DzKbm41ZuztSpwjddZJ9LnKfPm8fgHEheiqQBxKK2PCn",
+   "origin": "trending",
+   "tvl": 12489.292503366007,
+   "vol24": 9774.7585133181,
+   "tx24": 292,
+   "tvl_to_vol": 1.2777085476177603,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": null,
+   "sell": {
+    "back": 422.516459,
+    "loss_pct": 15.496708199999997,
+    "jup_impact": "0.0770683605202438752384275736"
+   }
+  },
+  {
+   "symbol": "Pois",
+   "mint": "CM65K38bqGePYkNQBjGRRDYMhyxgh9xTQg2HPQTFpump",
+   "origin": "trending",
+   "tvl": 216494.10579999996,
+   "vol24": 672763.0732339582,
+   "tx24": 8728,
+   "tvl_to_vol": 0.321798437538073,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "pois",
+   "sell": {
+    "back": 479.644427,
+    "loss_pct": 4.071114600000003,
+    "jup_impact": "0.0283475833375895995102399241"
+   }
+  },
+  {
+   "symbol": "TRUMP",
+   "mint": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
+   "origin": "trending",
+   "tvl": 4403923.521599998,
+   "vol24": 1445188.8162747757,
+   "tx24": 25111,
+   "tvl_to_vol": 3.0472997521195,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "official-trump",
+   "sell": {
+    "back": 499.5651,
+    "loss_pct": 0.08698000000000317,
+    "jup_impact": "0.0022118850437169075272961281"
+   }
+  },
+  {
+   "symbol": "ANSEM",
+   "mint": "9cRCn9rGT8V2imeM2BaKs13yhMEais3ruM3rPvTGpump",
+   "origin": "trending",
+   "tvl": 828439.6732000002,
+   "vol24": 476271.62185397407,
+   "tx24": 5805,
+   "tvl_to_vol": 1.7394269051243234,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "the-black-bull",
+   "sell": {
+    "back": 495.598922,
+    "loss_pct": 0.8802156000000005,
+    "jup_impact": "0.008286493225068603713869128"
+   }
+  },
+  {
+   "symbol": "TROLL",
+   "mint": "5UUH9RTDiSpq6HKS6bp4NdU9PNJpXRXuiw6ShBTBhgH2",
+   "origin": "trending",
+   "tvl": 1708830.5309000001,
+   "vol24": 300126.5498760908,
+   "tx24": 3572,
+   "tvl_to_vol": 5.693699979576955,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "troll-2",
+   "sell": {
+    "back": 496.361698,
+    "loss_pct": 0.7276604000000075,
+    "jup_impact": "0.0077948773879965192013060744"
+   }
+  },
+  {
+   "symbol": "AgenC",
+   "mint": "5yC9BM8KUsJTPbWPLfA2N8qH1s9V8DQ3Vcw1G6Jdpump",
+   "origin": "trending",
+   "tvl": 163837.72640000004,
+   "vol24": 122242.63815471201,
+   "tx24": 5219,
+   "tvl_to_vol": 1.3402666113328208,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "agenc",
+   "sell": {
+    "back": 483.212935,
+    "loss_pct": 3.357412999999998,
+    "jup_impact": "0.0144125045675040437463002317"
+   }
+  },
+  {
+   "symbol": "OpiumBird",
+   "mint": "HmCxqpgxaQng3A73F7vLgJjc9sr6ACFt8CEJwWY2hMGR",
+   "origin": "trending",
+   "tvl": 99356.3699,
+   "vol24": 300389.4535280328,
+   "tx24": 5107,
+   "tvl_to_vol": 0.3307585160965976,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "opium-bird",
+   "sell": {
+    "back": 477.944325,
+    "loss_pct": 4.411135,
+    "jup_impact": "0.0236773751465131963724570653"
+   }
+  },
+  {
+   "symbol": "jellyjelly",
+   "mint": "FeR8VBqNRSUD5NtXAj2n3j1dAHkZHfyDktKuLXD4pump",
+   "origin": "trending",
+   "tvl": 4067153.986299999,
+   "vol24": 1640884.8136024296,
+   "tx24": 16403,
+   "tvl_to_vol": 2.4786346686766465,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "jelly-my-jelly",
+   "sell": {
+    "back": 497.171133,
+    "loss_pct": 0.5657734000000025,
+    "jup_impact": "0.0027271006109944774292554522"
+   }
+  },
+  {
+   "symbol": "QNTS",
+   "mint": "BBMpZ9mse6hiG2SyWVBSgZFwNqRQSoZ8PaarMzvZpump",
+   "origin": "trending",
+   "tvl": 32685.395300000004,
+   "vol24": 189706.728655222,
+   "tx24": 4068,
+   "tvl_to_vol": 0.17229433838060274,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": null,
+   "sell": {
+    "back": 460.528842,
+    "loss_pct": 7.894231600000001,
+    "jup_impact": "0.0565563456576042032849798519"
+   }
+  },
+  {
+   "symbol": "CHILLGUY",
+   "mint": "Df6yfrKC8kZE3KNkrHERKzAetSxbrWeniQfyJY4Jpump",
+   "origin": "trending",
+   "tvl": 1616621.0909000002,
+   "vol24": 162735.3094978547,
+   "tx24": 3819,
+   "tvl_to_vol": 9.934052393966239,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "chill-guy",
+   "sell": {
+    "back": 496.281847,
+    "loss_pct": 0.7436305999999893,
+    "jup_impact": "0.00359312057713397709990716"
+   }
+  },
+  {
+   "symbol": "QI",
+   "mint": "8TiMkgvsrat9tM2esko8zVTt99LZLpefUM4SnZaziXaQ",
+   "origin": "trending",
+   "tvl": 145885.44109999997,
+   "vol24": 160801.37987764107,
+   "tx24": 4046,
+   "tvl_to_vol": 0.9072399827104026,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "quantum-inu-2",
+   "sell": {
+    "back": 476.277635,
+    "loss_pct": 4.744473000000005,
+    "jup_impact": "0.0224993444429662752832113845"
+   }
+  },
+  {
+   "symbol": "LIANG",
+   "mint": "h649hRTwuLGWh68BzEq8EZqburVdLoiX8ckRcV3pump",
+   "origin": "trending",
+   "tvl": 43936.8851,
+   "vol24": 165353.01748497452,
+   "tx24": 5055,
+   "tvl_to_vol": 0.26571565350473575,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "justice-for-liang-jie-cai",
+   "sell": {
+    "back": 460.506151,
+    "loss_pct": 7.8987698000000055,
+    "jup_impact": "0.0356843958317645983745967141"
+   }
+  },
+  {
+   "symbol": "YZY",
+   "mint": "DrZ26cKJDksVRWib3DVVsjo9eeXccc7hKhDJviiYEEZY",
+   "origin": "trending",
+   "tvl": 37435872.87430001,
+   "vol24": 373689.9017448129,
+   "tx24": 11227,
+   "tvl_to_vol": 100.1789791468981,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "yzy",
+   "sell": {
+    "back": 490.049999,
+    "loss_pct": 1.9900001999999972,
+    "jup_impact": "0.0000035602786262011332049286"
+   }
+  },
+  {
+   "symbol": "KMNO",
+   "mint": "KMNo3nJsBXfcpJTVhZcXLW7RmTwTt4GVFE7suUBo9sS",
+   "origin": "trending",
+   "tvl": 1427437.4323,
+   "vol24": 1535072.3073141847,
+   "tx24": 24762,
+   "tvl_to_vol": 0.9298828631711125,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "kamino",
+   "sell": {
+    "back": 499.63972,
+    "loss_pct": 0.07205599999999812,
+    "jup_impact": "0.0002580934559676563829040998"
+   }
+  },
+  {
+   "symbol": "TAPPR",
+   "mint": "B63RwPxiBGWGoV4EoaTKjb3XDemysiD4Pv4HvL1ypump",
+   "origin": "trending",
+   "tvl": 22590.566500362576,
+   "vol24": 680956.4799808733,
+   "tx24": 18175,
+   "tvl_to_vol": 0.03317475810054278,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": null,
+   "sell": {
+    "back": 439.715077,
+    "loss_pct": 12.056984599999998,
+    "jup_impact": "0.0728781014542704756012334238"
+   }
+  },
+  {
+   "symbol": "CARDS",
+   "mint": "CARDSccUMFKoPRZxt5vt3ksUbxEFEcnZ3H2pd3dKxYjp",
+   "origin": "trending",
+   "tvl": 4613154.0994,
+   "vol24": 634986.7231088262,
+   "tx24": 12266,
+   "tvl_to_vol": 7.264961504729574,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "collector-crypt",
+   "sell": {
+    "back": 499.234278,
+    "loss_pct": 0.15314439999999374,
+    "jup_impact": "0.0082122751472597940797061968"
+   }
+  },
+  {
+   "symbol": "AU79",
+   "mint": "AT13ipG8K4HDyEJm3H1ZVQV2Bw8sihewoLQReSMsYo3o",
+   "origin": "trending",
+   "tvl": 194120.4903,
+   "vol24": 329040.95323668286,
+   "tx24": 7118,
+   "tvl_to_vol": 0.5899584486079669,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "au79",
+   "sell": {
+    "back": 484.822536,
+    "loss_pct": 3.0354927999999948,
+    "jup_impact": "0.0193523303679133012069438467"
+   }
+  },
+  {
+   "symbol": "JLP",
+   "mint": "27G8MtK7VtTcCHkpASjSDdkWWYfoqT6ggEuKidVJidD4",
+   "origin": "trending",
+   "tvl": 2709587.3716,
+   "vol24": 5482725.51215311,
+   "tx24": 92981,
+   "tvl_to_vol": 0.49420445462642243,
+   "mint_authority": "yes",
+   "freeze_authority": "yes",
+   "honeypot": "unknown",
+   "coin_id": "jupiter-perpetuals-liquidity-provider-token",
+   "sell": {
+    "back": 499.744869,
+    "loss_pct": 0.05102620000000391,
+    "jup_impact": "0.0002002278252979349998871121"
+   }
+  },
+  {
+   "symbol": "swordcat",
+   "mint": "5tCju6YNxHq5zrA6tGndr6F7TK42mpUFmeE31cSFpump",
+   "origin": "trending",
+   "tvl": 172071.68900000007,
+   "vol24": 18785.32496371339,
+   "tx24": 486,
+   "tvl_to_vol": 9.159899513709865,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "cat-wif-sword-2",
+   "sell": {
+    "back": 478.298397,
+    "loss_pct": 4.340320599999991,
+    "jup_impact": "0.0428411105486012805945999277"
+   }
+  },
+  {
+   "symbol": "JEANPHIL",
+   "mint": "GTBxUiw6wJdmmkCGZgRHLyYxqu1vG4KtRpeox6yDpump",
+   "origin": "trending",
+   "tvl": 305807.1482,
+   "vol24": 55324.3902598278,
+   "tx24": 861,
+   "tvl_to_vol": 5.52752857760916,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "jean-phil",
+   "sell": {
+    "back": 484.358169,
+    "loss_pct": 3.12836620000001,
+    "jup_impact": "0.0311965760801660117843875215"
+   }
+  },
+  {
+   "symbol": "neet",
+   "mint": "Ce2gx9KGXJ6C9Mp5b5x1sn9Mg87JwEbrQby4Zqo3pump",
+   "origin": "trending",
+   "tvl": 1489098.8302999998,
+   "vol24": 193536.53209442613,
+   "tx24": 6478,
+   "tvl_to_vol": 7.694148562987948,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": "neet",
+   "sell": {
+    "back": 495.972181,
+    "loss_pct": 0.8055638000000087,
+    "jup_impact": "0.0050752068006750010025985866"
+   }
+  },
+  {
+   "symbol": "DEADFRESH",
+   "mint": "D8rYGZiiBEtNuzGNRDTP2mToAvKPUZV7BFUhpDgxpump",
+   "origin": "trending",
+   "tvl": 17602.0153,
+   "vol24": 206362.17829410647,
+   "tx24": 7547,
+   "tvl_to_vol": 0.08529671205017851,
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "honeypot": "unknown",
+   "coin_id": null,
+   "sell": {
+    "back": 413.734971,
+    "loss_pct": 17.25300580000001,
+    "jup_impact": "0.0842848818447724649438143374"
+   }
+  },
+  {
+   "symbol": "SPCXx",
+   "mint": "Xs3oZwbHvqis4NYcf4YKWmEia2eC84wSiVrcYcTqpH8",
+   "origin": "trending",
+   "tvl": 2743260.1312999995,
+   "vol24": 5430001.810279157,
+   "tx24": 94002,
+   "tvl_to_vol": 0.5052042756425836,
+   "mint_authority": "yes",
+   "freeze_authority": "yes",
+   "honeypot": "unknown",
+   "coin_id": "spacex-xstocks",
+   "sell": {
+    "back": 499.741731,
+    "loss_pct": 0.05165379999999553,
+    "jup_impact": "0.0001362771789817836787042698"
+   }
+  },
+  {
+   "symbol": "BP",
+   "mint": "BPxxfRCXkUVhig4HS1Lh7kZqV6SPJhzfEk4x6fVBjPCy",
+   "origin": "trending",
+   "tvl": 2391254.0600000015,
+   "vol24": 691557.1209720408,
+   "tx24": 9192,
+   "tvl_to_vol": 3.4577824267630937,
+   "mint_authority": null,
+   "freeze_authority": null,
+   "honeypot": "unknown",
+   "coin_id": "backpack",
+   "sell": {
+    "back": 496.89961,
+    "loss_pct": 0.6200780000000017,
+    "jup_impact": "0.006700779604403572616262035"
+   }
+  }
+ ]
+}
