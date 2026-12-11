@@ -1,0 +1,53 @@
+# Official MCP Inspector CLI (@modelcontextprotocol/inspector 2.18.0) calling the Pre-Flight MCP server over stdio
+# Recorded 2026-12-11T08:21:13Z. Command prefix: npx @modelcontextprotocol/inspector --cli node <tsx> <repo>/src/mcp/main.ts
+
+## tools/list
+[pfcb-mcp] ready (execute disabled)
+{
+  "tools": [
+    {
+      "name": "preflight_check",
+      "title": "Pre-flight check",
+      "description": "Run the deterministic Pre-Flight Circuit Breaker on a Solana token buy BEFORE trading. Pulls live CoinGecko and Jupiter data, runs identity, holder, liquidity and price gates, stores a hashed evidence bundle, and returns APPROVED, a refusal with safe_max_usd_size, or a veto. Never signs or sends anything. Do not trade if verdict_kind is not APPROVED.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "mint": {
+     
+
+## tools/call preflight_check (Bonk, $1000, live CoinGecko + Jupiter data)
+[pfcb-mcp] ready (execute disabled)
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "APPROVED. All gates passed. Caveats: HONEYPOT_UNKNOWN. Evidence: 4c9d5f9b20f078c09a8c21b2c09c562c678cdc3ff4fd8e9c5bf4fdc45419bc88"
+    },
+    {
+      "type": "text",
+      "text": "{\n  \"verdict_kind\": \"APPROVED\",\n  \"reasons\": [],\n  \"summary\": \"All gates passed. Caveats: HONEYPOT_UNKNOWN.\",\n  \"safe_max_usd_size\": null,\n  \"gates\": [\n    {\n      \"gate\": \"identity\",\n      \"status\": \"pass\",\n      \"reasons\": [],\n      \"explanation\": \"Ticker Bonk matches CoinGecko's record for this mint.\",\n      \"metrics\": {\n        \"claimed_symbol\": \"Bonk\",\n        \"coingecko_symbol\": \"Bonk\",\n        \"coingecko_coin_id\": \"bonk\",\n        \"collision_coin_id\": null,\n        \"collision_rank\": null,\n        \"collision_solana_contract\": null,\n        \"mint_authority\": \"no\",\n        \"freeze_authority\": \"no\",\n        \"coingecko_listed\": true,\n        \"is_honeypot\": \"unknown\"\n      }\n    },\n    {\n      \"gate\": \"holders\",\n      \"status\": \"pass\",\n      \"reasons\": [],\n      \"explanation\": \"Largest counted holder holds 10.62%, top 10 hold 40.41%. Within limits. 5 unidentified program-controlled holder(s) are counted because they are not verified pool vaults.\",\n      \"metrics\": {\n        \"holders_returned\": 40,\n        \"excluded_count\": 0,\n        \"unidentified_counted\": 5,\n        \"top1_pct\": 10.6207,\n        \"top1_address\": \"51yZyDSnec4xnUv7XLRVYcDyV4x3wUtzrDcRaYbmQU5j\",\n        \"top1_class\": \"wallet\",\n        \"top10_pct\": 40.4103,\n        \"top1_max_pct\": 35,\n        \"top10_max_pct\": 70,\n        \"data_age_s\": 359,\n        \"excluded\": [],\n        \"unidentified\": [\n          {\n            \"address\": \"7Uc3WjHJrx39jFXLoAj4xSJZvHnwdFuaPocp4Me8YvYG\",\n            \"pct\": 2.2244\n          },\n          {\n            \"address\": \"GugU1tP7doLeTw9hQP51xRJyS8Da1fWxuiy2rVrnMD2m\",\n            \"pct\": 0.7353\n          },\n          {\n            \"address\": \"26kcZkdjJc94PdhqiLiEaGiLCYgAVVUfpDaZyK4cqih3\",\n            \"pct\": 0.6642\n          },\n          {\n            \"address\": \"634QWfYYzXuqdDWoVtNgQisVYkTdBmfBbBPYZoNZyHwE\",\n            \"pct\": 0.6263\n          },\n          {\n            \"address\": \"9aLPZJQdXqwUTh67sFa7Ymc6wez69J1ZpRMdnGbcX61a\",\n            \"pct\": 0.535\n          }\n        ]\n      }\n    },\n    {\n      \"gate\": \"liquidity\",\n      \"status\": \"pass\",\n      \"reasons\": [],\n      \"explanation\": \"$1,000 moves price 0.09% (ceiling 2%). Verified safe size is at least $50,000. Exit check: selling back returns 99.9% of the buy.\",\n      \"metrics\": {\n        \"baseline_price_usd\": 0.000001836007784673007,\n        \"ceiling_pct\": 2,\n        \"safe_max_usd_size\": 50000,\n        \"safe_max_is_lower_bound\": true,\n        \"safe_max_precision_pct\": null,\n        \"safe_max_is_lower_bound_cap\": true,\n        \"order_usd\": 1000,\n        \"order_impact_pct\": 0.0885,\n        \"jupiter_price_impact_pct\": 0.2215,\n        \"advertised_tvl_usd\": 674990.7631,\n        \"volume_24h_usd\": 403999.1176955931,\n        \"tx_24h\": 16349,\n        \"tvl_to_volume\": 1.7,\n        \"tvl_to_volume_max\": 500,\n        \"tvl_implied_2pct_depth_usd\": 6884.91,\n        \"ghost_ratio\": 0.14,\n        \"ghost_ratio_max\": 5,\n        \"ghost_check\": \"tested\",\n        \"exit_check
+
+## tools/call preflight_check (XAUT, $1000): a token that cannot be sold
+[pfcb-mcp] ready (execute disabled)
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "VETO_TOXIC. CoinGecko advertises $893,385,132 TVL but only $143,226 traded in 24 hours (19 trades): 6238x TVL-to-volume (limit 500x). That liquidity is not live. Jupiter has no route to sell this token back to USDC. You could buy it but not leave. Reasons: DORMANT_POOL, NO_EXIT_ROUTE. Evidence: d54733cdd1b90f5a59d5e3489054448ab9bdcef7325141f8647561b2a96898e2"
+    },
+    {
+      "type": "text",
+      "text": "{\n  \"verdict_kind\": \"VETO_TOXIC\",\n  \"reasons\": [\n    \"DORMANT_POOL\",\n    \"NO_EXIT_ROUTE\"\n  ],\n  \"summary\": \"CoinGecko advertises $893,385,132 TVL but only $143,226 traded in 24 hours (19 trades): 6238x TVL-to-volume (limit 500x). That liquidity is not live. Jupiter has no route to sell this token back to USDC. You could buy it but not leave.\",\n  \"safe_max_usd_size\": null,\n  \"gates\": [\n    {\n      \"gate\": \"identity\",\n      \"status\": \"pass\",\n      \"reasons\": [],\n      \"explanation\": \"Ticker XAUT matches CoinGecko's record for this mint.\",\n      \"metrics\": {\n        \"claimed_symbol\": \"XAUT\",\n        \"coingecko_symbol\": \"XAUT\",\n        \"coingecko_coin_id\": null,\n        \"collision_coin_id\": \"tether-gold\",\n        \"collision_rank\": 24,\n        \"collision_solana_contract\": null,\n        \"mint_authority\": null,\n        \"freeze_authority\": null,\n        \"coingecko_listed\": false,\n        \"is_honeypot\": \"unknown\"\n      }\n    },\n    {\n      \"gate\": \"holders\",\n      \"status\": \"pass\",\n      \"reasons\": [],\n      \"explanation\": \"Largest counted holder holds 0.04%, top 10 hold 0.05%. Within limits.\",\n      \"metrics\": {\n        \"holders_returned\": 26,\n        \"excluded_count\": 1,\n        \"unidentified_counted\": 0,\n        \"top1_pct\": 0.0438,\n        \"top1_address\": \"3QG3aFvShbd6SxN3SdPowYQbokfReLGV6L141kMJQoLc\",\n        \"top1_class\": \"wallet\",\n        \"top10_pct\": 0.045,\n        \"top1_max_pct\": 35,\n        \"top10_max_pct\": 70,\n        \"data_age_s\": 376,\n        \"excluded\": [\n          {\n            \"address\": \"7HxzDgnCPELZ2TMQ6CVkyrQCgmLpo9oxgYcMWKvP3jmM\",\n            \"class\": \"pool_address\",\n            \"pct\": 99.9549\n          }\n        ],\n        \"unidentified\": []\n      }\n    },\n    {\n      \"gate\": \"liquidity\",\n      \"status\": \"veto\",\n      \"reasons\": [\n        \"DORMANT_POOL\",\n        \"
+
+## tools/call execute_if_approved with execution disabled (default)
+[pfcb-mcp] ready (execute disabled)
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "execution disabled; set PFCB_MCP_ALLOW_EXECUTE=1"
+    }
+  ],
+  "isError": true
+}
+{"error":{"code":"tool_is_error","message":"Tool 'execute_if_approved' returned isError:true."}}

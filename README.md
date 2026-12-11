@@ -97,9 +97,9 @@ curl -s https://preflight.100-49-174-38.sslip.io/api/preflight -H 'content-type:
 
 Returns `verdict_kind`, `reasons`, `caveats`, `safe_max_usd_size`, per-gate numbers and an `evidence_hash`. This endpoint never signs for anonymous callers.
 
-## Use it from any agent (MCP)
+## Use it from any agent (MCP and Solana Agent Kit)
 
-`npm run mcp` starts an MCP server with `preflight_check`, `execute_if_approved` (disabled unless `PFCB_MCP_ALLOW_EXECUTE=1`) and `get_policy`. Setup for Claude Code, Cursor and a Solana Agent Kit example are in [`docs/MCP.md`](docs/MCP.md). The Agent Kit snippet there is an illustration and has not been run against Agent Kit.
+`npm run mcp` starts an MCP server with `preflight_check`, `execute_if_approved` (disabled unless `PFCB_MCP_ALLOW_EXECUTE=1`) and `get_policy`. It was run from the official MCP Inspector CLI and from `kiro-cli`, an AI agent that called `preflight_check` itself and refused XAUT because the token cannot be sold ([`docs/transcripts/`](docs/transcripts/)). `integrations/solana-agent-kit/` is a plugin for Solana Agent Kit 2.0.10 that blocks or resizes a swap before it runs; it was run in a real `SolanaAgentKit` instance with a stub swap, since no wallet here holds mainnet funds. Setup and exactly what was and was not run: [`docs/MCP.md`](docs/MCP.md).
 
 ## Verify a settlement yourself
 

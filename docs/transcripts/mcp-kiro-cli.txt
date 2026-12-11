@@ -1,0 +1,28 @@
+# kiro-cli 3.10.2 (an AI agent and real MCP client) using the Pre-Flight MCP server
+# Recorded 2026-12-11T08:23:13Z in a throwaway workspace whose .kiro/settings/mcp.json registers only this server.
+# Prompt: ask the agent to call preflight_check for XAUT and Bonk before trading and report only what the tool returned.
+# Terminal colour codes removed; nothing else edited.
+
+[tool] Tool Load
+[tool] status: Completed
+[tool] @preflight/preflight_check
+[tool] status: InProgress
+[tool] @preflight/preflight_check
+[tool] status: InProgress
+[tool] status: Completed
+[tool] status: Completed
+**XAUT: not safe to trade.** The verdict is VETO_TOXIC, with the reasons DORMANT_POOL and NO_EXIT_ROUTE.
+- CoinGecko advertises $893,385,132 TVL, but only $143,226 traded in 24 hours across 19 trades. That is a 6238x TVL-to-volume ratio against a limit of 500x, so the liquidity isn't live.
+- Jupiter has no route to sell the token back to USDC. In the tool's words, "You could buy it but not leave."
+- The identity gate passed, the holder gate passed, and the price gate passed with a weak-evidence warning. The price reference isn't independent, because CoinGecko's price comes from a pool Jupiter also routes through.
+- The tool returned no safe size (safe_max_usd_size is null). Its evidence hash is af3068c4…9b7c114.
+
+**BONK: approved at $1,000.** All four gates passed.
+- **Identity:** The ticker matches CoinGecko. Mint and freeze authority are both "no".
+- **Holders:** The largest holder has 10.62% (limit 35%). The top 10 hold 40.41% (limit 70%). Five unidentified program-controlled holders were counted as holders.
+- **Liquidity:** A $1,000 buy moves the price 0.08% (ceiling 2%). The verified safe size is at least $20,896. The exit check found a sell route, with a round-trip loss of 0.14% against a 25% limit.
+- **Price:** Jupiter is within -0.3% of CoinGecko (limit ±5%).
+- **Caveat:** HONEYPOT_UNKNOWN. The tool couldn't determine whether the token is a honeypot. The exit-route check does point toward being able to sell.
+- Its evidence hash is ba3f30c3…0dbb0f9c.
+
+The tool only approves or vetoes. It doesn't sign or send anything, and I used no other tool.

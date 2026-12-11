@@ -1,0 +1,29 @@
+# Solana Agent Kit 2.0.10: the Pre-Flight plugin running inside a real SolanaAgentKit instance
+# Recorded 2026-12-11T08:25:34Z against the deployed Circuit Breaker. The wallet is a throwaway keypair with no funds and the swap is a stub.
+# Command: cd integrations/solana-agent-kit && npm i && node demo.mjs
+
+SolanaAgentKit created; plugin registered. Actions: PREFLIGHT_CHECK
+Methods on agent.methods: preflightCheck, guardedSwap
+As an OpenAI tool: PREFLIGHT_CHECK 
+
+1) executeAction(PREFLIGHT_CHECK) for XAUT $1000
+{
+  "status": "blocked",
+  "verdict": "VETO_TOXIC",
+  "reasons": [
+    "DORMANT_POOL",
+    "NO_EXIT_ROUTE"
+  ],
+  "safe_max_usd_size": null,
+  "caveats": [
+    "UNVERIFIABLE_REFERENCE",
+    "AUTHORITY_UNKNOWN",
+    "HONEYPOT_UNKNOWN"
+  ],
+  "summary": "CoinGecko advertises $893,385,132 TVL but only $143,226 traded in 24 hours (19 trades): 6238x TVL-to-volume (limit 500x). That liquidity is not live. Jupiter has no route to sell this token back to USDC. You could buy it but not leave.",
+  "evidence_url": "https://preflight.100-49-174-38.sslip.io/api/evidence/f0194e9ae5b1cc019f3ae56235f8d036eb3fd6197c305fde1de845f8460a36d3"
+} 
+
+2) guardedSwap Bonk $1000: executed=true swap called with [1000] | final verdict APPROVED 
+2) guardedSwap XAUT $1000: executed=false swap called with [] | final verdict VETO_TOXIC DORMANT_POOL,NO_EXIT_ROUTE
+2) guardedSwap WIF $40000: executed=true swap called with [31274] | final verdict APPROVED 

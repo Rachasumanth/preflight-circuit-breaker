@@ -1,0 +1,9 @@
+{
+  "name": "pfcb-solana-agent-kit-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Solana Agent Kit plugin: runs the Pre-Flight Circuit Breaker before an agent swaps, and blocks or resizes the trade.",
+  "scripts": { "demo": "node demo.mjs" },
+  "dependencies": { "solana-agent-kit": "2.0.10", "zod": "^3.25.76" }
+}

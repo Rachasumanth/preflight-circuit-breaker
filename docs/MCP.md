@@ -64,46 +64,33 @@ Input rules: `mint` must match `^[1-9A-HJ-NP-Za-km-z]{32,44}$`, `symbol` is 1-32
 
 Error text is scrubbed of configured API keys, RPC URLs and key file paths before it is returned.
 
-## Solana Agent Kit example
+## Solana Agent Kit plugin (run, with one stub)
 
-This is an illustrative integration example. It has not been run or tested against Solana Agent Kit. Adapt the names to the Agent Kit version you use. It uses the official MCP client SDK to call `preflight_check` and blocks a swap unless the verdict is `APPROVED`.
+`integrations/solana-agent-kit/` is a real plugin for [Solana Agent Kit](https://github.com/sendaifun/solana-agent-kit) 2.0.10, written against the installed package's `Plugin` and `Action` types (`{ name, methods, actions, initialize }`, zod schema, handler). It calls the Circuit Breaker's read-only HTTP API (`POST /api/preflight`), so it needs no key. It adds:
 
-```ts
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+- an action `PREFLIGHT_CHECK` that Agent Kit exposes to LLM agents (also as an OpenAI-style tool through `createOpenAITools`), and
+- a method `guardedSwap(params, swap)`: your swap function is called only when the verdict is `APPROVED`; a `REFUSED_OVERSIZE` result is retried once at `safe_max_usd_size`; a veto, an unverifiable result or an error means the swap is never called.
 
-const guard = new Client({ name: 'agent-kit-guard', version: '1.0.0' });
-await guard.connect(
-  new StdioClientTransport({
-    command: 'npx',
-    args: ['tsx', '/abs/path/to/preflight-circuit-breaker/src/mcp/main.ts'],
-  }),
-);
+```js
+import { SolanaAgentKit, KeypairWallet } from 'solana-agent-kit';
+import PreflightPlugin from './plugin.mjs';
 
-export async function guardedSwap(
-  params: { mint: string; symbol: string; usdSize: number },
-  swap: () => Promise<string>, // your existing Agent Kit swap action, returns a tx signature
-) {
-  const res = await guard.callTool({
-    name: 'preflight_check',
-    arguments: { mint: params.mint, symbol: params.symbol, usd_size: params.usdSize },
-  });
-  const verdict = res.structuredContent as { verdict_kind?: string; safe_max_usd_size?: number | null; summary?: string } | undefined;
-  if (res.isError || verdict?.verdict_kind !== 'APPROVED') {
-    return {
-      executed: false,
-      reason: verdict?.summary ?? 'preflight unavailable, failing closed',
-      safe_max_usd_size: verdict?.safe_max_usd_size ?? null,
-    };
-  }
-  return { executed: true, signature: await swap() };
-}
+const agent = new SolanaAgentKit(wallet, rpcUrl, {}).use(PreflightPlugin);
+const r = await agent.methods.guardedSwap({ mint, symbol: 'Bonk', usd_size: 1000 }, (usd) => yourExistingSwap(usd));
 ```
 
-Register `guardedSwap` as a custom tool or plugin action in your agent in place of the raw swap action. In this pattern the agent's own wallet signs the swap after approval. If you want the Circuit Breaker's signer to settle instead, call `execute_if_approved` with `PFCB_MCP_ALLOW_EXECUTE=1`. On devnet that is a demo transfer plus Memo, not a Jupiter swap (see the README's honest scope table).
+**What was run** (`docs/transcripts/solana-agent-kit-plugin.txt`, `cd integrations/solana-agent-kit && npm i && node demo.mjs`): a real `SolanaAgentKit` instance, the plugin registered through `.use()`, `executeAction` and `createOpenAITools` called, against the deployed Circuit Breaker. XAUT was vetoed (`DORMANT_POOL`, `NO_EXIT_ROUTE`) and the swap function was never called; Bonk was approved and called; a $40,000 WIF order was cut to a safe size (about $31k, varies with the market) before the swap was called.
+
+**What was not run:** the swap in that demo is a stub that records its input, because no wallet here holds mainnet funds. A real Agent Kit swap action (`trade`) was not wired in or executed. The plugin was not run inside an LLM-driven Agent Kit agent loop; an LLM agent driving the same checks is shown through MCP below.
 
 ## What was verified
 
-- `tests/mcp.test.ts` (in-memory MCP transport, fake data source, stub signer): tool list, `get_policy`, an approved and a vetoed `preflight_check`, `execute_if_approved` disabled by default, enabled with a stub signer (`settle` called once for `APPROVED`, zero times for a veto), and rejection of a bad mint.
-- One real stdio smoke test: spawned `npx tsx src/mcp/main.ts` with the SDK's `StdioClientTransport`, listed the three tools, called `get_policy`, confirmed `execute_if_approved` refuses by default, and closed the client. The child process exited.
-- Not verified: a live `preflight_check` against CoinGecko and Jupiter through MCP, any real settlement through MCP, and any specific MCP client or Solana Agent Kit.
+| Client | What ran | Record |
+|---|---|---|
+| Official MCP Inspector CLI (`@modelcontextprotocol/inspector` 2.18.0) | `tools/list`, a live `preflight_check` (Bonk approved), a live `preflight_check` (XAUT vetoed), and `execute_if_approved` refusing because execution is disabled | `docs/transcripts/mcp-inspector-cli.txt` |
+| `kiro-cli` 3.10.2, an AI agent | Asked to check XAUT and Bonk before trading, it called `preflight_check` twice, reported XAUT as not safe (`DORMANT_POOL`, `NO_EXIT_ROUTE`, "you could buy it but not leave") and Bonk as approved with its caveat, and used no other tool | `docs/transcripts/mcp-kiro-cli.txt`, config in `mcp-kiro-cli.config.json` |
+| `tests/mcp.test.ts` | 11 tests with fake data sources | `npm test` |
+
+Both live runs used the working-tree server against live CoinGecko and Jupiter data.
+
+Not verified: `execute_if_approved` signing through MCP with the flag on (only a stub signer in tests), Claude Code, Claude Desktop and Cursor (the config snippets above follow their documented format but were not run), and any mainnet settlement.

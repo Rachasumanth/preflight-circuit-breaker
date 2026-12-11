@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "preflight": {
+      "command": "node",
+      "args": ["/home/ubuntu/preflight-circuit-breaker/node_modules/tsx/dist/cli.mjs", "/home/ubuntu/preflight-circuit-breaker/src/mcp/main.ts"]
+    }
+  }
+}
