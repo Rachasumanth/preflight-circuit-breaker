@@ -44,7 +44,7 @@ export async function buildServer(opts: { store?: EvidenceStore; breaker?: Circu
   // Trust exactly one hop: the reverse proxy directly in front of us (Caddy). `true` would believe whatever a client
   // writes at the front of X-Forwarded-For.
   const trustOneHop = (_addr: string, hop: number) => hop < 1;
-  const app = Fastify({ logger: { level: 'info', redact: ['req.headers.authorization'] }, trustProxy: config.trustProxy ? trustOneHop : false, bodyLimit: 20_000 });
+  const app = Fastify({ logger: process.env.VITEST ? false : { level: 'info', redact: ['req.headers.authorization'] }, trustProxy: config.trustProxy ? trustOneHop : false, bodyLimit: 20_000 });
   const store = opts.store ?? new EvidenceStore();
   let signer: Signer | null = null;
   try {
@@ -174,7 +174,8 @@ export async function buildServer(opts: { store?: EvidenceStore; breaker?: Circu
       const out = await breaker.submit({ mint: p.data.mint, claimed_symbol: p.data.symbol, usd_size: p.data.usd_size, rwa_id: p.data.rwa_id, rationale: p.data.rationale }, { source: opts.liveSource ? opts.liveSource() : new LiveSource(), allowSettlement: p.data.settle === true && !!config.adminToken && req.headers['x-pfcb-admin'] === config.adminToken });
       return out;
     } catch (e) {
-      return reply.code(502).send({ error: 'engine_error', message: (e as Error).message });
+      app.log.warn({ err: (e as Error).message }, 'preflight failed');
+      return reply.code(502).send({ error: 'engine_error', message: 'The engine could not complete this check (a data provider failed). Nothing was approved. Try again shortly.' });
     }
   });
 

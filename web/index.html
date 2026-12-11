@@ -12,10 +12,11 @@
     <div class="wrap head">
       <div>
         <h1>Pre-Flight Circuit Breaker</h1>
-        <p class="tag">Deterministic economic-safety gate between autonomous agents and onchain execution. The agent never holds the key.</p>
+        <p class="tag">A key-holding guardrail that blocks an AI agent's Solana trade unless live CoinGecko data clears it. For developers of autonomous trading agents. The agent never holds the key.</p>
       </div>
       <div class="badges">
         <span id="clusterBadge" class="badge">...</span>
+        <span class="badge ghost"><a href="https://github.com/Rachasumanth/preflight-circuit-breaker" target="_blank" rel="noopener">GitHub repo</a></span>
         <span class="badge ghost">Powered by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a></span>
       </div>
     </div>
@@ -31,9 +32,9 @@
     </section>
 
     <section class="card">
-      <h2>Adversarial Torture Test Arena</h2>
+      <h2>Arena: try to get a bad trade through</h2>
       <div class="modes" role="tablist">
-        <button id="modeLive" class="mode active" role="tab">[LIVE MAINNET MODE]<small>Live CoinGecko Analyst + Jupiter data, right now</small></button>
+        <button id="modeLive" class="mode active" role="tab">[LIVE DATA] mainnet data, devnet settlement<small>CoinGecko + Jupiter data fetched right now; approved trades settle on devnet</small></button>
         <button id="modeReplay" class="mode" role="tab">[CAPTURED REAL INCIDENT REPLAY]<small>Real events recorded during development, unmodified payloads</small></button>
       </div>
       <p id="modeNote" class="note"></p>
@@ -83,12 +84,14 @@
     <section class="card small muted">
       <h3>How the gates map to data</h3>
       <ul>
-        <li><b>Identity</b>: claimed ticker vs CoinGecko token info and ticker collisions with higher-ranked Solana assets.</li>
-        <li><b>Top-Holder Concentration &amp; Ghost-TVL Trap</b>: CoinGecko <code>top_holders</code> (only verified pool custody, burn addresses and one sourced issuer wallet are excluded; unidentified program-controlled holders are counted) plus advertised pool TVL vs live stepped Jupiter quotes ($10 to $50k, bisected) under a 2% impact ceiling.</li>
+        <li><b>Identity</b>: claimed ticker vs CoinGecko token info, ticker collisions with higher-ranked Solana assets, and live mint/freeze authority (a veto for unlisted tokens, a visible note for listed ones such as tokenized stocks).</li>
+        <li><b>Top-holder concentration</b>: CoinGecko <code>top_holders</code>. Only verified pool custody, burn addresses and one sourced issuer wallet are excluded; unidentified program-controlled holders are counted.</li>
+        <li><b>Liquidity</b>: advertised CoinGecko pool TVL against Jupiter quotes ($10 up to $50k and beyond, bisected) under a 2% impact ceiling. It also checks that the token can be sold back to USDC, that the pool actually trades, and that a $500 round trip loses under 15%.</li>
         <li><b>Cross-venue price</b>: Jupiter price vs CoinGecko global price, or the median of fresh off-Solana venues from <code>/rwas/{id}/tickers</code> for tokenized stocks. When the only reference is the pool Jupiter routes through, the result is shown as WEAK EVIDENCE and cannot veto.</li>
         <li>Policy is rule-based and versioned. The LLM can propose; it cannot override a failed check. Settlement here is a <b>devnet demo transfer</b> (Jupiter has no devnet liquidity); the mainnet Jupiter-swap path is implemented in the signer.</li>
       </ul>
     </section>
+    <footer class="small muted" style="margin:16px 0">Source and docs: <a href="https://github.com/Rachasumanth/preflight-circuit-breaker" target="_blank" rel="noopener">github.com/Rachasumanth/preflight-circuit-breaker</a>. Market data provided by <a href="https://www.coingecko.com" target="_blank" rel="noopener">CoinGecko</a>.</footer>
   </main>
   <script type="module" src="/app.js"></script>
 </body>

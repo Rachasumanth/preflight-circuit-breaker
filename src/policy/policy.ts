@@ -342,7 +342,7 @@ export function liquidityGate(i: LiquidityInput, p: Policy = policy): GateResult
   const ghost = ghostRatio !== null && tvl >= p.ghost.min_tvl_usd && ghostRatio >= p.ghost.max_ratio;
   if (ghost) {
     vetoReasons.push('GHOST_TVL');
-    vetoWhy.push(`CoinGecko advertises $${fmt(tvl)} TVL, which should support about $${fmt(expected)} within ${ceiling}% impact, but live Jupiter quotes only support $${fmt(safe)} (ghost ratio ${round(ghostRatio!, 1)}x, limit ${p.ghost.max_ratio}x).`);
+    vetoWhy.push(`CoinGecko advertises $${fmt(tvl)} TVL, which should support about $${fmt(expected)} within ${ceiling}% impact, but Jupiter quotes only support $${fmt(safe)} (ghost ratio ${round(ghostRatio!, 1)}x, limit ${p.ghost.max_ratio}x).`);
   }
   if (tvlToVol !== null && tvl >= p.dormant.min_tvl_usd && tvlToVol >= p.dormant.max_tvl_to_volume) {
     vetoReasons.push('DORMANT_POOL');

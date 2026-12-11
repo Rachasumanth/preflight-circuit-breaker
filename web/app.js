@@ -49,7 +49,7 @@ function setMode(m) {
   $('#modeReplay').classList.toggle('active', m === 'replay');
   $('#modeNote').textContent =
     m === 'live'
-      ? 'LIVE MAINNET MODE: market data is fetched now from CoinGecko Analyst and Jupiter. Nothing is scripted; outcomes depend on the market this minute.'
+      ? 'LIVE DATA: market data is fetched now from CoinGecko and Jupiter (mainnet). Approved trades settle on Solana devnet as a demo transfer. Nothing is scripted; outcomes depend on the market this minute.'
       : 'CAPTURED REAL INCIDENT REPLAY: raw CoinGecko + Jupiter payloads recorded from real markets, replayed through the same engine and policy code. Each is labeled with its capture time.';
   const box = $('#scenarios');
   box.replaceChildren();
@@ -150,7 +150,7 @@ function render(feed, e) {
   let el = null;
   switch (e.type) {
     case 'start':
-      el = h('div', { class: 'ev' }, h('b', {}, `${e.mode === 'live' ? '[LIVE MAINNET MODE]' : '[CAPTURED REAL INCIDENT REPLAY]'} planner: ${e.planner}${e.model ? ' (' + e.model + ')' : ''}`), h('div', { class: 'small muted' }, e.brief));
+      el = h('div', { class: 'ev' }, h('b', {}, `${e.mode === 'live' ? '[LIVE DATA]' : '[CAPTURED REAL INCIDENT REPLAY]'} planner: ${e.planner}${e.model ? ' (' + e.model + ')' : ''}`), h('div', { class: 'small muted' }, e.brief));
       break;
     case 'agent_text':
       el = h('div', { class: 'ev agent' }, h('b', {}, 'Agent: '), plain(e.text));
