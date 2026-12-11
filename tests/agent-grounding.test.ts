@@ -33,6 +33,7 @@ describe('tool result carries an explicit settlement status', () => {
     const o = outcomeForAgent(outcome({ settlement }));
     expect(o.settlement_status).toMatch(/^SETTLED as a devnet DEMO TRANSFER/);
     expect(o.settlement_status).toMatch(/NO tokens were bought/);
+    expect(o.settlement_status).toContain('Approved; devnet demo transfer settled (nothing bought).'); // one exact sentence, so the model does not merge two templates
     expect(o.tokens_bought).toBe(false);
   });
   it('only a real swap is described as one', () => {
@@ -138,5 +139,6 @@ describe('REGRESSION (review 2): "Bought $32,105 of WIF" for a devnet demo trans
     expect(system).not.toMatch(/that buys tokens/);
     expect(system).toMatch(/demo transfer/);
     expect(system).toMatch(/nothing bought/);
+    expect(system).toContain('Approved; devnet demo transfer settled (nothing bought).');
   });
 });

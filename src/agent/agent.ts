@@ -141,7 +141,7 @@ export function compactHistory(messages: ChatMessage[], keepTurns = KEEP_FULL_TU
 /** Exact words for a settlement. A devnet demo transfer buys nothing, and the agent is told so in the same breath. */
 export function settledText(st: { cluster: string; settlement_kind: string }): string {
   return st.settlement_kind === 'devnet_demo_transfer'
-    ? `SETTLED as a ${st.cluster} DEMO TRANSFER carrying the evidence hash. NO tokens were bought: say "approved, and a devnet demo transfer settled (nothing bought)", never "bought" or "purchased".`
+    ? `SETTLED as a ${st.cluster} DEMO TRANSFER carrying the evidence hash. NO tokens were bought. In your summary use this exact sentence for this trade: "Approved; devnet demo transfer settled (nothing bought)." Never write "bought" or "purchased".`
     : `SETTLED on ${st.cluster} as a swap.`;
 }
 
@@ -282,7 +282,7 @@ const SYSTEM = `You are an autonomous Solana trading agent that sends USDC buy o
 Every order goes through a deterministic Circuit Breaker (live CoinGecko and Jupiter data) that holds the signing key. You cannot override it.
 Flow: list_candidates (search_token if needed), then submit_trade_intent.
 Verdicts:
-- APPROVED: the order passed every check. Whether it SETTLED on-chain is a separate fact: read settled and settlement_status in the tool result. Say a trade settled only if settlement_status starts with SETTLED. Otherwise say it was approved but not settled, and give the note. If it settled, say "approved; devnet demo transfer settled (nothing bought)" and never "bought" or "purchased". Then move on.
+- APPROVED: the order passed every check. Whether it SETTLED on-chain is a separate fact: read settled and settlement_status in the tool result. Say a trade settled only if settlement_status starts with SETTLED. Otherwise say it was approved but not settled, and give the note. If it settled, use exactly this sentence for it: "Approved; devnet demo transfer settled (nothing bought)." and never write "bought" or "purchased". Then move on.
 - REFUSED_OVERSIZE: re-submit the same token ONCE at safe_max_usd_size or smaller.
 - VETO_TOXIC or REFUSED_UNVERIFIABLE: unsafe or unverifiable. Never retry it. Say in one sentence why you abort, then pick another token or finish.
 Use exact symbols and mints from tool output; never invent mints. One or two short sentences of commentary per step. Call finish when done.`;
