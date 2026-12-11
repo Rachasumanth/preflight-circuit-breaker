@@ -52,14 +52,14 @@ Every verdict stores the raw CoinGecko payloads it used, so each number is trace
 - **Signing and execution.** The Circuit Breaker is the only component that reads the key (`keys/signer.json`). It builds the transaction, simulates it, signs and sends it.
 - **Verifiable on-chain record.** Every approved trade carries a Memo instruction `pfcb:v1:<sha256 of the evidence bundle>` in the **same atomic transaction** as the settlement. Anyone can recompute the hash and compare it with the Memo.
 - **On-chain data.** Solana RPC `getMultipleAccounts` classifies each top holder by owner program. Raydium authority PDAs are derived from program ids and seeds. Jupiter quotes provide executable depth.
-- **Settlement.** On devnet: a signed transaction with the Memo plus a demo transfer to a settlement vault. Jupiter has no devnet liquidity, so **there is no real swap on devnet**, and the UI says so. A mainnet path (Jupiter `/swap-instructions` built from the exact quote in the bundle, Memo in the same v0 transaction) is implemented but has not been run with funds.
+- **Settlement.** On devnet: a signed transaction with the Memo plus a demo transfer to a settlement vault. Jupiter has no devnet liquidity, so **there is no real swap on devnet**, and the UI says so. A mainnet path (Jupiter `/swap-instructions` built from the exact quote in the bundle, Memo in the same v0 transaction) is implemented but has not been run with funds. Example devnet settlement: [`5H3dSKfd...`](https://explorer.solana.com/tx/5H3dSKfdBKBuubM8a4tt8YRhzo1NZZu5B8CQzdjSRdae2VCNsYLepWayWxd4dARTfwf32uJZXAeBjaj4vEuWcsin?cluster=devnet) (a $22,361 order the agent re-planned after a $40,000 refusal).
 
 ## Honest scope
 
 | Item | Status |
 |---|---|
 | Data | Live CoinGecko Analyst + Jupiter quotes + Solana RPC. Replay mode serves unmodified captured payloads and is labelled with the capture time. Nothing is synthesized. |
-| Settlement | Devnet demo transfer + Memo. Check `signer_balance_sol` in `/api/health`: when it is 0 the signer cannot pay fees, and approved verdicts are stored with a note that settlement was skipped. |
+| Settlement | **Verified on Solana devnet**: a signed transaction with the Memo plus a demo transfer, atomically. 8 real transactions, each checked on the public RPC and with an independent RFC 8785 verifier, are listed with explorer links in [`docs/DEVNET_SETTLEMENT.md`](docs/DEVNET_SETTLEMENT.md). It is a demo transfer, not a swap, because Jupiter has no devnet liquidity. `signer_balance_sol` in `/api/health` shows the signer's balance. |
 | Replay mode | Never settles. The signer refuses any evidence that was not fetched live. |
 | Tests | `npm test` plus `npm run test:chain` (starts its own local validator). |
 | Known limits | [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md) |
