@@ -246,6 +246,7 @@ describe('identity gate: authorities and honeypot honesty', () => {
     const g = identityGate({ ...base, info: info({ mint_authority: null }) });
     expect(g.status).toBe('pass');
     expect(g.caveats).toContain('AUTHORITY_UNKNOWN');
+    expect(g.explanation).not.toMatch(/does not report/); // carried as a caveat, not duplicated in the sentence
   });
   it('is_honeypot "unknown" is reported as unknown; "no" is not', () => {
     expect(identityGate({ ...base, info: info({ is_honeypot: 'unknown' }) }).caveats).toContain('HONEYPOT_UNKNOWN');

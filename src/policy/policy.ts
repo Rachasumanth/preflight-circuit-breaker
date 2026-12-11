@@ -70,14 +70,9 @@ export function identityGate(i: IdentityInput): GateResult {
     const which = [yes(i.info.mint_authority) ? 'mint' : '', yes(i.info.freeze_authority) ? 'freeze' : ''].filter(Boolean).join(' and ');
     notes.push(`The ${which} authority is live. The issuer can ${yes(i.info.mint_authority) ? 'create more supply' : 'freeze accounts'}; this is normal for tokenized stocks, bridged and LP tokens, and CoinGecko lists this asset (${i.info.coingecko_coin_id}).`);
   }
-  if (i.info.mint_authority == null || i.info.freeze_authority == null) {
-    caveats.push('AUTHORITY_UNKNOWN');
-    notes.push('CoinGecko does not report the mint/freeze authority for this token, so it was not checked.');
-  }
-  if (i.info.is_honeypot !== false && i.info.is_honeypot !== 'no' && !reasons.includes('HONEYPOT_FLAG')) {
-    caveats.push('HONEYPOT_UNKNOWN');
-    notes.push(`CoinGecko's honeypot flag is "${String(i.info.is_honeypot ?? 'not reported')}", so honeypot status is unknown. The exit-route check below tests whether the token can be sold.`);
-  }
+  // Unknowns are carried as caveats (and rendered as short notes by the UI); they are not repeated in the sentence.
+  if (i.info.mint_authority == null || i.info.freeze_authority == null) caveats.push('AUTHORITY_UNKNOWN');
+  if (i.info.is_honeypot !== false && i.info.is_honeypot !== 'no' && !reasons.includes('HONEYPOT_FLAG')) caveats.push('HONEYPOT_UNKNOWN');
   metrics.mint_authority = (i.info.mint_authority as string | null) ?? null;
   metrics.freeze_authority = (i.info.freeze_authority as string | null) ?? null;
   metrics.coingecko_listed = listed;

@@ -116,7 +116,8 @@ const CAVEAT_LABEL = {
 };
 function gateRows(gates) {
   return gates.map((g) => {
-    const flags = (g.caveats || []).map((c) => CAVEAT_LABEL[c] || c);
+    // ISSUER_AUTHORITY is already explained in the gate's own sentence; the other flags are shown here.
+    const flags = (g.caveats || []).filter((c) => c !== 'ISSUER_AUTHORITY').map((c) => CAVEAT_LABEL[c] || c);
     return h(
       'div',
       { class: 'gate' },
