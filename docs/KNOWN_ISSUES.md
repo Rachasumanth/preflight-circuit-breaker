@@ -11,7 +11,7 @@ Last audit: 2026-12-10. Items 1-4 of the first audit are fixed (see below). What
 6. **Price reference for long-tail coins can be circular.** Now reported as weak evidence and never a veto, so a manipulated pool with no independent reference is not caught by Gate 3. Gates 0-2 still apply.
 7. **Single-process design.** The signer and the agent code run in one Node process. The agent has no access to the key through any tool, but this is not process isolation.
 8. **Public HTTP API calls to `/api/preflight` are rate limited per IP only.** There is no global CoinGecko credit budget.
-9. **Groq free tier.** Per-minute 429s occur in practice and the retry path handled them in 4 live runs. The daily-limit and model-fallback paths have not been triggered by a real response.
+9. **Groq free tier.** Per-minute 429s occur in practice and the retry path handled them in 3 of 4 live runs. The daily-limit and model-fallback paths have not been triggered by a real response.
 
 ## Fixed after the 2026-12-10 audit
 - Replayed evidence could pass the signing check. The signer now refuses any evidence whose mode is not `live`.

@@ -29,4 +29,4 @@ Vetoed trades in the same runs (WETH before the fix below, MOONCAT, CASH, bob) p
 The sweep run vetoed Wormhole WETH for holder concentration (65.5%). The account was owned by Jupiter Perps (JLP pool custody), which an earlier name-filtered program list missed. Fixed in commit `0a6a73e` and covered by a regression test; WETH is now approved on the live site.
 
 ## Groq rate limits
-These runs hit real per-minute 429s repeatedly. The client waited and retried (up to 3 attempts per model) and all four runs completed. No model fallback or scripted planner was needed.
+Three of the four runs (sweep, stock, trending) hit real per-minute 429s repeatedly; the WIF run did not. The client waited and retried (up to 3 attempts per model) and all four runs completed. No model fallback or scripted planner was needed.
