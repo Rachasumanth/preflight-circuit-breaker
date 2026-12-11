@@ -11,7 +11,8 @@ Audited 2026-12-10, 2026-12-11 (live run) and 2026-12-11 (independent judge-styl
 6. **Price reference for long-tail coins can be circular.** Now reported as weak evidence and never a veto, so a manipulated pool with no independent reference is not caught by Gate 3. Gates 0-2 still apply.
 7. **Single-process design.** The signer and the agent code run in one Node process. The agent has no access to the key through any tool, but this is not process isolation.
 8. **Public HTTP API calls to `/api/preflight` are rate limited per IP only.** There is no global CoinGecko credit budget.
-9. **Groq free tier.** Per-minute 429s occur in practice and the retry path handled them in 3 of 4 live runs. The daily-limit and model-fallback paths have not been triggered by a real response.
+9. **The watcher's small model (`gpt-oss-20b`) is less careful than the 120b model.** It copies long addresses imperfectly (guarded, see below) and picks few tokens. Verdicts do not depend on it: the engine decides, the model only chooses what to check.
+9b. **Groq free tier.** Per-minute 429s occur in practice and the retry path handled them in 3 of 4 live runs. The daily-limit and model-fallback paths have not been triggered by a real response.
 
 10. **The 25% exit-loss limit is a policy choice.** The worst sellable token in the 67-token sample lost 17.3% at $500 (a $17.6k-TVL pool). A legitimate token with a higher round-trip cost would be vetoed. An earlier draft used 15% and would have vetoed two ordinary small pools; see `docs/CALIBRATION.md`.
 11. **Exit liquidity is tested at $500 only.** A token that sells back fine at $500 can still have no exit for a large position. The check proves a route exists, not depth on the way out.
@@ -20,6 +21,7 @@ Audited 2026-12-10, 2026-12-11 (live run) and 2026-12-11 (independent judge-styl
 14. **Honeypot status is unknown for almost every token.** CoinGecko returns `"unknown"`; the card says so. Selling is tested by the exit check, not by the flag.
 
 ## Fixed in round 2 (2026-12-11)
+- **Watcher: an LLM mistyped a mint.** In the second scheduled run (09:04 UTC) the model dropped the last character of QEPE's 44-character mint. CoinGecko returned 404, every gate failed closed, nothing was approved, and the feed showed it honestly, but it used one of six checks. Now the watcher only accepts mints it listed, rejects others before any data call, and tells the model the right mint when the ticker matches. Regression test: `tests/watcher.test.ts`. The candidate list is also fetched once per run (it was fetched twice).
 - The agent claimed "approved and settled" next to "settled 0" (the prompt said approved means already settled). The prompt is truthful, the tool result carries `settlement_status`, and a guard appends a visible correction if the model's text claims a settlement the run does not have.
 - Exit liquidity, dormant pools, live mint/freeze authority and the capped-ladder ghost check were missing. The "clean" XAUT capture could not be sold back at any size and was approved. All fixed in policy v1.1.
 - The Solana RPC owner map that decides holder exclusion was not stored in the bundle. It is now, and the holder gate recomputes from the bundle.
