@@ -265,8 +265,9 @@ async function loadAuto() {
       box.replaceChildren();
       return;
     }
-    const spent = (st.spent_lamports / 1e9).toFixed(4);
-    $('#autoStatus').textContent = `An agent runs by itself every ${st.interval_min} minutes: it screens CoinGecko's trending and brand-new Solana pools, checks a few tokens with the Circuit Breaker, and settles approvals on devnet (orders capped at $${st.max_usd_per_trade}). Last run ${st.last_run_at ? ago(st.last_run_at) : 'not yet'}. Devnet spent so far: ${spent} of ${(st.spend_cap_lamports / 1e9).toFixed(1)} SOL cap. ${st.runs_24h} runs and ${st.settled_24h} settlements in 24 h.`;
+    const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    const spent = `${Number(st.spent_lamports).toLocaleString('en-US')} lamports`;
+    $('#autoStatus').textContent = `An agent runs by itself every ${st.interval_min} minutes: it screens CoinGecko's trending and brand-new Solana pools, checks a few tokens with the Circuit Breaker, and settles approvals on devnet (orders capped at $${st.max_usd_per_trade}). Last run ${st.last_run_at ? ago(st.last_run_at) : 'not yet'}. Devnet spent by the watcher so far: ${spent} (cap ${(st.spend_cap_lamports / 1e9).toFixed(1)} SOL). ${plural(st.runs_24h, 'run')} and ${plural(st.settled_24h, 'settlement')} in the last 24 h.`;
     if (!rr.runs.length) return void box.replaceChildren(h('p', { class: 'muted small' }, 'No runs yet. The first one starts shortly after the server boots.'));
     box.replaceChildren(
       ...rr.runs.map((r) => {
